@@ -1,0 +1,43 @@
+"use client";
+import { useState } from "react";
+import { Sheet } from "./Sheets";
+import { KINDS, type Kind, type Moment } from "@/lib/moments";
+import { windSpeed, windWords } from "@/lib/rules";
+
+const Stars = ({ n, label }: { n: number; label?: boolean }) => (
+  <span className="stars" role="img" aria-label={`${n} of 3 stars`}>{[1, 2, 3].map((i) => <i key={i} className={i <= n ? "on" : ""}>★</i>)}{label && <small>{n ? "" : " not made yet"}</small>}</span>
+);
+const weather = (m: Moment) => [m.temp, windSpeed(m.cond) >= 2 ? `${windSpeed(m.cond)} mph, ${windWords(m.cond).toLowerCase()}` : "", m.cond.sky === "snow" ? "snow" : ""].filter(Boolean).join(", ");
+
+export function Moments({ list, stars, onPick, onClose }: { list: Moment[]; stars: Record<string, number>; onPick: (m: Moment) => void; onClose: () => void }) {
+  const [kind, go] = useState<Kind>("long"), total = Object.values(stars).reduce((a, b) => a + b, 0);
+  return (
+    <Sheet title="Famous moments" onClose={onClose}>
+      <p className="lead">Real kicks from history, same distance, score, clock and weather. Make them for stars. {total > 0 && <b>{total} of {list.length * 3} stars.</b>}</p>
+      <div className="tabs four">{KINDS.map((k) => <button key={k.id} aria-pressed={kind === k.id} onClick={() => go(k.id)}>{k.name}</button>)}</div>
+      <ul className="moments">
+        {list.filter((m) => m.kind === kind).map((m) => (
+          <li key={m.id}><button onClick={() => onPick(m)}>
+            <span className="yd">{m.yards}<small>yd</small></span>
+            <span><b>{m.title}</b>{m.when}. {m.us < m.them ? `Down ${m.them - m.us}` : m.us === m.them ? "Tied" : "Up"}, {m.clock} left{weather(m) ? `. ${weather(m)}` : ""}.</span>
+            <Stars n={stars[m.id] ?? 0} />
+          </button></li>
+        ))}
+      </ul>
+      <p className="next">Teams and players are left unnamed on purpose.</p>
+    </Sheet>
+  );
+}
+
+export function MomentBar({ m, said, onSnap, onList, onExit }: { m: Moment; said: { made: boolean; stars: number; text: string } | null; stars: number; onSnap: () => void; onList: () => void; onExit: () => void }) {
+  return (
+    <div className="bench career moment">
+      {said && <p className={`flash ${said.made ? "yes" : "no"}`} role="status"><b>{said.made ? (said.stars === 3 ? "Perfect!" : "It's good!") : "No good"} {said.made && <Stars n={said.stars} />}</b>{said.text}</p>}
+      <p className="split"><b>{m.title}</b><span>{m.when}</span></p>
+      <p>{m.yards} yards. {m.stake}{weather(m) ? ` ${weather(m)[0].toUpperCase()}${weather(m).slice(1)}.` : ""}</p>
+      <p className="real"><b>What really happened:</b> {said ? m.real : "Make your kick to find out."}</p>
+      <button className="main wide" onClick={onSnap}>{said ? "Try again" : "Snap the ball"}</button>
+      <div className="row"><button onClick={onList}>All moments</button><button onClick={onExit}>Exit</button></div>
+    </div>
+  );
+}

@@ -107,3 +107,7 @@ export function loadCareer(): Career | null { const c = get<Career>(CAREER); ret
 export const saveCareer = (c: Career | null) => put(CAREER, c);
 export const loadHall = () => get<Legend[]>(HALL) ?? [];
 export const addLegend = (l: Legend) => put(HALL, [...loadHall(), l].sort((a, b) => b.score - a.score).slice(0, 10));
+
+const STARS = "onekick:moments";
+export const loadStars = () => get<Record<string, number>>(STARS) ?? {};
+export const saveStar = (id: string, n: number) => { const s = loadStars(); if (n > (s[id] ?? 0)) put(STARS, { ...s, [id]: n }); return Math.max(n, s[id] ?? 0); };

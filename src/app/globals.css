@@ -166,4 +166,17 @@ legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 .offer small { display: block; font: 500 13px/1.4 "Archivo Variable", sans-serif; }
 .danger { min-height: 48px; border: 0; border-radius: 10px; background: var(--red); color: #fff; font-weight: 750; cursor: pointer; }
 .sheet .link { justify-self: center; }
+/* Moments */
+.moment { --team: var(--post); }
+.real { font-size: 14px; opacity: .9; margin-bottom: 8px !important; }
+.stars { display: inline-flex; gap: 1px; font-style: normal; white-space: nowrap; }
+.stars i { font-style: normal; color: #b8c2e8; font-size: 18px; }
+.stars .on { color: #e0a800; }
+.flash .stars { margin-left: 6px; vertical-align: -2px; }
+.tabs.four button { font-size: 13px; padding: 0 2px; line-height: 1.15; }
+.moments { list-style: none; display: grid; gap: 8px; }
+.moments button { width: 100%; display: grid; grid-template-columns: 58px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border: 0; border-radius: 12px; background: var(--soft); color: var(--ink); text-align: left; cursor: pointer; font-size: 14px; line-height: 1.35; }
+.moments b { display: block; font-size: 16px; }
+.moments .yd { font: 400 30px/1 Graduate, serif; text-align: center; }
+.moments .yd small { display: block; font: 600 12px/1.4 "Archivo Variable", sans-serif; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
