@@ -2,13 +2,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Stage } from "@/game/stage";
 import { setSound, sfx, wakeAudio } from "@/game/audio";
-import { type Prefs, type Session, loadPrefs, open, record, savePrefs } from "@/game/save";
+import { type Prefs, type Session, finishRun, loadPrefs, open, record, savePrefs } from "@/game/save";
 import { readSwipe, simulate, type KickInput, type Pt } from "@/lib/physics";
-import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
-import { Leaders, Locker, Result, Rules, Wind } from "./Sheets";
+import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spotWords, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
+import { Leaders, Locker, Over, Result, Rules, Wind } from "./Sheets";
 
-type Mode = "loading" | "failed" | "daily" | "practice";
-type Panel = null | "result" | "locker" | "leaders" | "rules";
+type Mode = "loading" | "failed" | "daily" | "practice" | "endless";
+type Panel = null | "result" | "over" | "locker" | "leaders" | "rules";
 
 export default function Game() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -30,12 +30,19 @@ export default function Game() {
   const [fresh, setFresh] = useState<(Ball | Stadium)[]>([]);
   const [prac, setPrac] = useState({ yards: 30, seed: 1 });
 
+  const [run, setRun] = useState({ id: 1, n: 0 });
+  const [ended, setEnded] = useState<{ made: number; yards: number; reason: string; record: boolean } | null>(null);
+  const kicks = useRef<KickInput[]>([]);
+
   const day = ses?.day ?? 0;
   const streak = ses ? liveStreak(ses.player, day) : 0;
   // After today's kick the field shows tomorrow's distance.
-  const yards = mode === "practice" ? prac.yards : distanceFor(streak);
-  const cond = mode === "practice" ? conditionsFrom(prac.seed) : conditionsFor(day);
-  const scene = mode === "practice" ? scenarioFrom(prac.seed) : scenarioFor(day);
+  const spot = mode === "endless" ? spotFor(run.id, run.n) : null;
+  const seed = spot?.seed ?? (mode === "practice" ? prac.seed : null);
+  const yards = spot?.yards ?? (mode === "practice" ? prac.yards : distanceFor(streak));
+  const angle = spot?.angle ?? 0;
+  const cond = seed === null ? conditionsFor(day) : conditionsFrom(seed);
+  const scene = seed === null ? scenarioFor(day) : scenarioFrom(seed);
   const done = mode === "daily" && !!ses?.kick;
 
   const load = useCallback(() => {
@@ -52,7 +59,7 @@ export default function Game() {
     let off = false, ro: ResizeObserver | undefined;
     const p = loadPrefs();
     setSound(p.sound);
-    Promise.all([document.fonts.load("60px Graduate", "0One Kick")]).catch(() => {}).then(() => {
+    Promise.all([document.fonts.load("60px Graduate", "0One Kick"), document.fonts.load("800 60px 'Archivo Variable'", "Home 0")]).catch(() => {}).then(() => {
       if (off) return;
       setPrefs(p);
       if (!p.seen) setPanel("rules");
@@ -61,6 +68,8 @@ export default function Game() {
         stage.current = s;
         s.onBeat = sfx.beat;
         if (process.env.NODE_ENV !== "production") (window as unknown as { stage: Stage }).stage = s;
+        // Phones can throw the graphics away in the background. The kick is already saved, so start clean.
+        el.addEventListener("webglcontextlost", (e) => { if (!off) { e.preventDefault(); el.addEventListener("webglcontextrestored", () => location.reload(), { once: true }); } });
         ro = new ResizeObserver(() => s.resize(el.clientWidth, el.clientHeight));
         ro.observe(el);
         s.resize(el.clientWidth, el.clientHeight);
@@ -79,10 +88,10 @@ export default function Game() {
     return () => { document.removeEventListener("visibilitychange", look); clearInterval(t); };
   }, [ses, load]);
 
-  const key = `${mode}/${yards}/${day}/${prac.seed}/${prefs?.ball}/${prefs?.stadium}/${prefs?.foot}`;
+  const key = `${mode}/${yards}/${day}/${seed}/${prefs?.ball}/${prefs?.stadium}/${prefs?.foot}`;
   useEffect(() => {
     if (!ready || !prefs || flying) return;
-    stage.current?.set({ yards, cond, stadium: prefs.stadium, ball: prefs.ball, foot: prefs.foot, scene });
+    stage.current?.set({ yards, angle, cond, stadium: prefs.stadium, ball: prefs.ball, foot: prefs.foot, scene });
     phase.current = "set";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands in for the conditions object
   }, [ready, key, flying]);
@@ -115,7 +124,8 @@ export default function Game() {
     phase.current = "set";
     pts.current = [];
     trail.current?.setAttribute("points", "");
-    const f = simulate(input, yards, cond);
+    const f = simulate(input, yards, cond, angle);
+    if (mode === "endless") kicks.current.push(input);
     setTip("");
     if (swipe) sfx.kick(); else sfx.block();
     navigator.vibrate?.(18);
@@ -141,7 +151,15 @@ export default function Game() {
           setSes(n);
           setPanel("result");
         }
-        setTimeout(() => { setCall(""); setFlying(false); busy.current = false; }, saved ? 0 : 500);
+        if (mode === "endless") {
+          if (f.made) setRun({ id: run.id, n: run.n + 1 });
+          else {
+            setEnded({ made: run.n, yards, reason: f.reason, record: run.n > ses!.player.endless });
+            setPanel("over");
+            finishRun(ses!, run.id, kicks.current, run.n).then(setSes);
+          }
+        }
+        setTimeout(() => { setCall(""); setFlying(false); busy.current = false; }, saved || mode === "endless" ? 0 : 500);
       },
     });
   };
@@ -171,6 +189,14 @@ export default function Game() {
     setPrac({ yards, seed: Math.floor(Math.random() * 1e9) });
     setMode("practice");
   };
+  const endless = () => {
+    kicks.current = [];
+    setPanel(null);
+    setTip("");
+    setEnded(null);
+    setRun({ id: Math.floor(Math.random() * 1e9), n: 0 });
+    setMode("endless");
+  };
   const back = () => { setTip(""); setMode("daily"); if (ses?.kick) setPanel("result"); };
 
   return (
@@ -190,7 +216,7 @@ export default function Game() {
         </nav>
       </header>
 
-      <p className={prefs?.stadium === "primetime" ? "call onboard" : "call"} role="status">{call}</p>
+      <p className={prefs && !["hometown", "moon"].includes(prefs.stadium) ? "call onboard" : "call"} role="status">{call}</p>
 
       {flying && tip && <p className="now" aria-live="assertive">{tip}</p>}
 
@@ -203,10 +229,18 @@ export default function Game() {
             <>
               <p className="hint">{scene.line}</p>
               <button className="main wide" onClick={snap}>Snap the ball</button>
-              <button className="plain" onClick={practice}>Practice first</button>
+              <div className="pair"><button className="plain" onClick={practice}>Practice first</button><button className="plain" onClick={endless}>Endless mode</button></div>
             </>
           )}
-          {done && <button className="main" onClick={() => setPanel("result")}>See today&apos;s kick</button>}
+          {done && <><button className="main wide" onClick={endless}>Play endless</button><button className="plain" onClick={() => setPanel("result")}>See today&apos;s kick</button></>}
+          {spot && (
+            <div className="bench">
+              <p className="tally"><span>Streak <b>{run.n}</b></span><span>Best <b>{Math.max(ses?.player.endless ?? 0, run.n)}</b></span></p>
+              <p>{spot.yards} yards, {spotWords(spot)}</p>
+              <button className="main wide" onClick={snap}>Snap the ball</button>
+              {run.n === 0 && <div className="row"><button onClick={back}>{ses?.kick ? "Back" : "Back to today's kick"}</button></div>}
+            </div>
+          )}
           {mode === "practice" && (
             <div className="bench">
               <div className="from">
@@ -223,7 +257,8 @@ export default function Game() {
         </footer>
       )}
 
-      {panel === "result" && ses?.kick && <Result ses={ses} unsaved={unsaved} fresh={fresh} onName={(name) => setSes({ ...ses, player: { ...ses.player, name } })} onPractice={practice} onLocker={() => setPanel("locker")} onClose={() => setPanel(null)} onLeaders={() => setPanel("leaders")} />}
+      {panel === "result" && ses?.kick && <Result ses={ses} unsaved={unsaved} fresh={fresh} onName={(name) => setSes({ ...ses, player: { ...ses.player, name } })} onEndless={endless} onLocker={() => setPanel("locker")} onClose={() => setPanel(null)} onLeaders={() => setPanel("leaders")} />}
+      {panel === "over" && ended && ses && <Over {...ended} best={Math.max(ses.player.endless, ended.made)} ses={ses} onName={(name) => setSes({ ...ses, player: { ...ses.player, name } })} onAgain={endless} onBack={() => { setPanel(null); setTip(""); setMode("daily"); }} />}
       {panel === "locker" && prefs && ses && <Locker prefs={prefs} best={ses.player.best} change={change} onClose={() => setPanel(null)} />}
       {panel === "leaders" && ses && <Leaders online={ses.mode === "online"} onClose={() => setPanel(null)} />}
       {panel === "rules" && prefs && (

@@ -9,7 +9,7 @@ const ME = "onekick:me", PENDING = "onekick:pending", PREFS = "onekick:prefs";
 const get = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
 const put = (k: string, v: unknown) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
-const fresh: Player = { streak: 0, best: 0, lastDay: null, name: null };
+const fresh: Player = { streak: 0, best: 0, lastDay: null, name: null, endless: 0 };
 export function loadPrefs(): Prefs {
   const p = { ball: "leather", stadium: "primetime", sound: true, seen: false, foot: "right" as const, ...get<Prefs>(PREFS) };
   // Hometown used to be the default: move those players to the new one once.
@@ -18,14 +18,14 @@ export function loadPrefs(): Prefs {
 }
 export const savePrefs = (p: Prefs) => put(PREFS, p);
 
-async function call<T>(url: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
-  const r = await fetch(url, { ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true } : {}), signal: AbortSignal.timeout(6000) });
+async function call<T>(url: string, body?: unknown, wait = 7000): Promise<{ ok: boolean; status: number; data: T }> {
+  const r = await fetch(url, { ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true } : {}), signal: AbortSignal.timeout(wait) });
   return { ok: r.ok, status: r.status, data: await r.json() };
 }
 
 function device(): Session {
   const day = dayKey(), s = get<{ player: Player; kick: Kick | null }>(ME);
-  return { mode: "device", day, player: s?.player ?? fresh, kick: s?.kick?.day === day ? s.kick : null, stats: null };
+  return { mode: "device", day, player: { ...fresh, ...s?.player }, kick: s?.kick?.day === day ? s.kick : null, stats: null };
 }
 
 /** Throws when the server should answer but can't, so nobody loses a streak to a bad connection. */
@@ -36,7 +36,7 @@ export async function open(): Promise<Session> {
     const r = await call("/api/kick", wait);
     if (r.ok || r.status === 409 || r.status === 400) put(PENDING, null);
   }
-  const r = await call<{ online: boolean; day: number; player: Player | null; kick: Kick | null; stats: Stats }>("/api/me");
+  const r = await call<{ online: boolean; day: number; player: Player | null; kick: Kick | null; stats: Stats }>("/api/me", undefined, 20000);
   if (!r.ok) throw new Error("unreachable");
   if (!r.data.online) return device();
   return { mode: "online", day: r.data.day, player: r.data.player ?? fresh, kick: r.data.kick, stats: r.data.stats };
@@ -67,13 +67,24 @@ export async function record(s: Session, raw: KickInput): Promise<Session> {
     await new Promise((ok) => setTimeout(ok, 1200 * (i + 1)));
   }
 }
+/** Ends an endless run. On a lost connection the best still counts on this device. */
+export async function finishRun(s: Session, run: number, kicks: KickInput[], made: number): Promise<Session> {
+  const player = { ...s.player, endless: Math.max(s.player.endless, made) };
+  if (s.mode === "device") { put(ME, { player, kick: s.kick }); return { ...s, player }; }
+  if (!made) return s;
+  try {
+    const r = await call<{ player: Player }>("/api/endless", { run, kicks });
+    if (r.ok) return { ...s, player: r.data.player };
+  } catch { /* keep the local best for now */ }
+  return { ...s, player };
+}
 export async function setName(name: string): Promise<string> {
   const r = await call<{ name?: string; error?: string }>("/api/name", { name });
   if (!r.ok || !r.data.name) throw new Error(r.data.error ?? "Couldn't save that. Try again.");
   return r.data.name;
 }
 export async function leaders() {
-  const r = await call<{ now: Leader[]; ever: Leader[] }>("/api/leaderboard");
+  const r = await call<{ now: Leader[]; ever: Leader[]; endless: Leader[] }>("/api/leaderboard");
   if (!r.ok) throw new Error();
   return r.data;
 }

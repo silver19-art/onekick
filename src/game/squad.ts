@@ -49,7 +49,7 @@ export class Squad {
     const theirs: [Role, number, number][] = [...[-3.4, -2.45, -1.5, -0.5, 0.5, 1.5, 2.45, 3.4].map((x): [Role, number, number] => ["rush", x, LOS - 1.5]), ["edge", -5.3, LOS - 1.3], ["edge", 5.3, LOS - 1.3]];
     this.team(home, ours, [58, 71, 64, 77, 52, 66, 73, 60, 85, 14], true);
     this.team(away, theirs, [92, 55, 98, 90, 74, 99, 51, 94, 23, 31], false);
-    this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob, color: "#000", transparent: true, opacity: 0.5, depthWrite: false }), this.men.length);
+    this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob, color: "#000", transparent: true, opacity: 0.32, depthWrite: false }), this.men.length);
     this.shade.frustumCulled = false;
     this.root.add(this.shade);
 
@@ -72,6 +72,7 @@ export class Squad {
     const make = (g: THREE.BufferGeometry, m: THREE.Material, each: number) => {
       const i = new THREE.InstancedMesh(g, m, n * each);
       i.frustumCulled = false;
+      i.castShadow = i.receiveShadow = true;
       this.root.add(i);
       return i;
     };

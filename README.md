@@ -8,8 +8,17 @@ Next.js, three.js, Postgres (Neon). Everything runs on free tiers.
 | --- | --- |
 | Start distance, weather odds, unlocks | `src/lib/rules.ts` |
 | Difficulty and ball flight | `src/lib/physics.ts` (power, loft, the 1.75 crosswind factor) |
-| Stadium looks, balls, camera | `src/game/stage.ts` |
+| Stadiums, field, net, scoreboard frame | `src/game/stadium.ts` |
+| Crowd and sideline people | `src/game/crowd.ts` |
+| Players and referees | `src/game/player.ts`, `squad.ts`, `refs.ts` |
+| Balls, camera, weather, scoreboard text | `src/game/stage.ts` |
 | Screens and wording | `src/components/` |
+
+## Modes
+
+- **Daily:** one kick, same weather for everyone, a yard longer each day.
+- **Endless:** random spots and angles until you miss. The server replays each run from its seed before it counts.
+- **Practice:** any distance from 20 to 80.
 
 ## Run it
 

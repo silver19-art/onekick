@@ -52,17 +52,33 @@ function Countdown() {
   return <b className="num">{Math.floor(s / 3600)}:{p(Math.floor(s / 60) % 60)}:{p(s % 60)}</b>;
 }
 
-export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadium)[]; onName: (n: string) => void; onPractice: () => void; onLocker: () => void; onLeaders: () => void; onClose: () => void }) {
+const home = () => (process.env.NEXT_PUBLIC_DEVICE_ONLY ? "" : location.host);
+async function send(text: string, say: (s: string) => void) {
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { await navigator.share({ text }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(text); say("Copied"); } catch { say("Couldn't copy"); }
+  setTimeout(() => say(""), 2000);
+}
+
+export function Over(p: { made: number; yards: number; reason: string; record: boolean; best: number; ses: Session; onName: (n: string) => void; onAgain: () => void; onBack: () => void }) {
+  const [said, say] = useState("");
+  const how = p.reason === "blocked" ? "Blocked" : p.reason === "short" ? "Came up short" : `Wide ${p.reason}`;
+  const text = [`One Kick endless 🏈`, `${p.made} straight, then ${how.toLowerCase()} from ${p.yards}.`, p.record ? "New personal best." : "", home()].filter(Boolean).join("\n");
+  return (
+    <Sheet title={p.record ? "New best!" : "Run over"} onClose={p.onBack} tone={p.record ? "good" : "miss"}>
+      <p className="lead">{how} from {p.yards} yards. {p.made === 0 ? "Everybody gets one of those." : `You made ${p.made} in a row.`}</p>
+      <dl className="two"><div><dt>This run</dt><dd>{p.made}</dd></div><div><dt>Best</dt><dd>{p.best}</dd></div></dl>
+      {p.ses.mode === "online" && !p.ses.player.name && p.made > 0 && <NameForm onName={p.onName} />}
+      <div className="row"><button className="main" onClick={p.onAgain}>Play again</button><button onClick={() => send(text, say)}>{said || "Share"}</button></div>
+      <p className="next"><button className="link" onClick={p.onBack}>{p.ses.kick ? "Back to the field" : "Take today's kick"}</button></p>
+    </Sheet>
+  );
+}
+
+export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadium)[]; onName: (n: string) => void; onEndless: () => void; onLocker: () => void; onLeaders: () => void; onClose: () => void }) {
   const k = p.ses.kick!, { streak, best, name } = p.ses.player, st = p.ses.stats;
   const [said, say] = useState("");
   const lost = k.made ? 0 : k.yards - START;
-  const share = async () => {
-    const url = process.env.NEXT_PUBLIC_DEVICE_ONLY ? "" : location.host;
-    const text = shareText(k, streak, lost, url);
-    if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { await navigator.share({ text }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } }
-    try { await navigator.clipboard.writeText(text); say("Copied"); } catch { say("Couldn't copy"); }
-    setTimeout(() => say(""), 2000);
-  };
+  const share = () => send(shareText(k, streak, lost, home()), say);
   const tomorrow = distanceFor(streak);
   return (
     <Sheet title={headline(k)} onClose={p.onClose} tone={k.made ? "good" : "miss"}>
@@ -82,7 +98,7 @@ export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadi
       {p.unsaved && <p className="warn">This kick hasn&apos;t saved yet. Reopen the page today with a connection and it will send.</p>}
       {p.fresh.length > 0 && <p className="won"><span>Unlocked: {p.fresh.map((f) => f.name).join(", ")}</span><button onClick={p.onLocker}>Open locker</button></p>}
       {p.ses.mode === "online" && !name && <NameForm onName={p.onName} />}
-      <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={p.onPractice}>Practice</button></div>
+      <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={p.onEndless}>Play endless</button></div>
       <Remind />
       <p className="next">Next kick in <Countdown />{p.ses.mode === "online" && name && <button className="link" onClick={p.onLeaders}>See the leaders</button>}</p>
     </Sheet>
@@ -119,8 +135,8 @@ function NameForm({ onName }: { onName: (n: string) => void }) {
 
 const SWATCH: Record<string, string> = {
   leather: "#8f4722", white: "#eef3ff", gold: "#f2b21c", ice: "#8fdcff", fire: "linear-gradient(#ffd43a,#ff5a14 55%,#b3160c)", galaxy: "linear-gradient(135deg,#e0508c,#3b1d8f 50%,#2e7dff)",
-  primetime: "linear-gradient(#04303f,#c06a35 22% 32%,#0b3b47 33% 58%,#ff8a3c 59% 70%,#2b9150 71%)",
-  hometown: "linear-gradient(#10184f,#4b3a86 45%,#f08a5d 70%,#2c8a4b 71%)", bowl: "linear-gradient(#071a4a,#3f86d6 70%,#239152 71%)", downtown: "linear-gradient(#1a1147,#5b2a86 40%,#e0508c 70%,#1f8a66 71%)", moon: "linear-gradient(#05060f,#1c2850 70%,#a3a8ba 71%)",
+  primetime: "linear-gradient(#04060f,#25304a 30%,#5a5f6b 31%,#8a4a35 60%,#b03f1c 61% 68%,#4a8a3a 69%)",
+  hometown: "linear-gradient(#0c1533,#c9744f 52%,#15182a 53% 66%,#4d8a3b 67%)", bowl: "linear-gradient(#23386f,#ffb169 40%,#5d4260 41% 50%,#7d1626 51% 68%,#4f8f3c 69%)", downtown: "linear-gradient(#070818,#4b3560 35%,#1b1b33 36% 50%,#0c6673 51% 68%,#478a40 69%)", moon: "linear-gradient(#000003,#0a0f1e 60%,#8d9098 61%)",
 };
 export function Locker({ prefs, best, change, onClose }: { prefs: Prefs; best: number; change: (p: Partial<Prefs>) => void; onClose: () => void }) {
   const set = (title: string, list: (Ball | Stadium)[], slot: "ball" | "stadium") => (
@@ -145,8 +161,8 @@ export function Locker({ prefs, best, change, onClose }: { prefs: Prefs; best: n
 }
 
 export function Leaders({ online, onClose }: { online: boolean; onClose: () => void }) {
-  const [tab, go] = useState<"now" | "ever">("now");
-  const [d, set] = useState<{ now: Leader[]; ever: Leader[] } | null>(null);
+  const [tab, go] = useState<"now" | "ever" | "endless">("now");
+  const [d, set] = useState<{ now: Leader[]; ever: Leader[]; endless: Leader[] } | null>(null);
   const [bad, fail] = useState(false);
   useEffect(() => { if (online) leaders().then(set, () => fail(true)); }, [online]);
   const list = d?.[tab];
@@ -154,11 +170,11 @@ export function Leaders({ online, onClose }: { online: boolean; onClose: () => v
     <Sheet title="Longest streaks" onClose={onClose}>
       {!online ? <p className="lead">The shared leaderboard turns on when the game goes live. Until then your streak stays on this device.</p> : (
         <>
-          <div className="tabs"><button aria-pressed={tab === "now"} onClick={() => go("now")}>Alive now</button><button aria-pressed={tab === "ever"} onClick={() => go("ever")}>All time</button></div>
+          <div className="tabs"><button aria-pressed={tab === "now"} onClick={() => go("now")}>Alive now</button><button aria-pressed={tab === "ever"} onClick={() => go("ever")}>All time</button><button aria-pressed={tab === "endless"} onClick={() => go("endless")}>Endless</button></div>
           {bad && <p className="lead">Couldn&apos;t load the leaders. Close this and try again.</p>}
           {!bad && !d && <p className="lead">Loading…</p>}
           {list?.length === 0 && <p className="lead">Nobody&apos;s on the board yet. Make a kick, add your name, and you&apos;re first.</p>}
-          {!!list?.length && <ol className="board">{list.map((l, i) => <li key={i} className={l.you ? "you" : ""}><span>{i + 1}</span><b>{l.name}{l.you && " (you)"}</b><em>{l.n} {l.n === 1 ? "day" : "days"}</em></li>)}</ol>}
+          {!!list?.length && <ol className="board">{list.map((l, i) => <li key={i} className={l.you ? "you" : ""}><span>{i + 1}</span><b>{l.name}{l.you && " (you)"}</b><em>{l.n} {tab === "endless" ? "in a row" : l.n === 1 ? "day" : "days"}</em></li>)}</ol>}
         </>
       )}
     </Sheet>
@@ -172,6 +188,7 @@ export function Rules({ sound, onSound, onClose }: { sound: boolean; onSound: (v
         <li>Make it and tomorrow&apos;s kick is a yard longer. You start at {START}.</li>
         <li>Miss a kick, or miss a day, and you&apos;re back to {START}.</li>
         <li>Tap “Snap the ball,” wait for the hold, then swipe up toward the posts before the rush arrives. Faster goes farther, and a curved swipe bends the ball.</li>
+        <li>Endless mode moves you to random spots until you miss. Play it as often as you like.</li>
         <li>Wind pushes the ball, so aim into it. Everyone gets the same weather each day.</li>
       </ul>
       <div className="row"><button className="main" onClick={onClose}>Got it</button><button aria-pressed={sound} onClick={() => onSound(!sound)}>Sound {sound ? "on" : "off"}</button></div>

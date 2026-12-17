@@ -38,7 +38,8 @@ export function cleanInput(i: KickInput): KickInput {
   return { aim: q(clamp(i.aim, -0.8, 0.8)), power: q(clamp(i.power, 0, 1)), curve: q(clamp(i.curve, -1, 1)), ...(i.late ? { late: true } : {}) };
 }
 
-export function simulate(raw: KickInput, yards: number, c: Conditions): Flight {
+/** angle: how far the posts are turned away from the kicker, in radians. 0 is straight on. */
+export function simulate(raw: KickInput, yards: number, c: Conditions, angle = 0): Flight {
   const k = cleanInput(raw);
   const goal = -yards * YARD;
   if (k.late) {
@@ -46,6 +47,7 @@ export function simulate(raw: KickInput, yards: number, c: Conditions): Flight {
     for (let i = 0; i <= 75; i++) { const t = i / 60; path.push(1.9 * t, Math.max(0.12, Math.abs(Math.sin(t * 4.2)) * 1.1 * Math.exp(-t)), 1.5 * t - 2.2 * t * t); }
     return { made: false, reason: "blocked", hitPost: false, feet: 0, path, crossAt: -1, doinkAt: -1 };
   }
+  const ca = Math.cos(angle), sa = Math.sin(angle);
   const heavy = c.sky === "rain" ? 0.975 : c.sky === "snow" ? 0.96 : 1;
   const speed = (15.5 + 22.5 * k.power) * heavy;
   const loft = 0.53;
@@ -66,32 +68,35 @@ export function simulate(raw: KickInput, yards: number, c: Conditions): Flight {
     vx += (-drag * s * rx - vz * bend) * DT;
     vy += (-9.81 - drag * s * vy) * DT;
     vz += (-drag * s * rz + vx * bend) * DT;
-    const pz = z;
+    const before = x * sa + (z - goal) * ca;
     x += vx * DT; y += vy * DT; z += vz * DT;
 
     if (cool > 0) cool--;
-    else if (Math.abs(z - goal) < 0.4) {
+    else if (Math.abs(x * sa + (z - goal) * ca) < 0.4) {
       const R = POST_R + BALL_R;
       for (const side of [-HALF - POST_R, HALF + POST_R]) {
-        const dx = x - side, dz = z - goal, d = Math.sqrt(dx * dx + dz * dz);
+        const dx = x - side * ca, dz = z - goal + side * sa, d = Math.sqrt(dx * dx + dz * dz);
         if (y > BAR && y < TOP && d < R && d > 0) {
           const nx = dx / d, nz = dz / d, vn = vx * nx + vz * nz;
           if (vn < 0) { vx -= 1.55 * vn * nx; vz -= 1.55 * vn * nz; vx *= 0.8; vz *= 0.8; hitPost = true; doinkAt = n * DT; cool = 24; }
         }
       }
-      const dy = y - (BAR - POST_R), dz = z - goal, d = Math.sqrt(dy * dy + dz * dz);
-      if (Math.abs(x) < HALF && d < R && d > 0) {
-        const ny = dy / d, nz = dz / d, vn = vy * ny + vz * nz;
-        if (vn < 0) { vy -= 1.6 * vn * ny; vz -= 1.6 * vn * nz; hitPost = true; doinkAt = n * DT; cool = 24; }
+      // Across and through, measured from the middle of the crossbar
+      const across = x * ca - (z - goal) * sa, thru = x * sa + (z - goal) * ca;
+      const dy = y - (BAR - POST_R), d = Math.sqrt(dy * dy + thru * thru);
+      if (Math.abs(across) < HALF && d < R && d > 0) {
+        const ny = dy / d, nt = thru / d, vn = vy * ny + (vx * sa + vz * ca) * nt;
+        if (vn < 0) { vy -= 1.6 * vn * ny; vx -= 1.6 * vn * nt * sa; vz -= 1.6 * vn * nt * ca; hitPost = true; doinkAt = n * DT; cool = 24; }
       }
     }
 
-    if (!crossed && pz > goal && z <= goal) {
+    const across = x * ca - (z - goal) * sa;
+    if (!crossed && before > 0 && x * sa + (z - goal) * ca <= 0) {
       crossed = true;
       crossAt = n * DT;
-      const side = HALF - Math.abs(x), up = y - BAR;
+      const side = HALF - Math.abs(across), up = y - BAR;
       if (side > 0 && up > 0) { made = true; reason = "good"; feet = Math.min(side, up) * 3.281; }
-      else if (side <= 0) { reason = x < 0 ? "left" : "right"; feet = -side * 3.281; }
+      else if (side <= 0) { reason = across < 0 ? "left" : "right"; feet = -side * 3.281; }
       else { reason = "short"; feet = -up * 3.281; }
     }
     if (y < 0.12) {

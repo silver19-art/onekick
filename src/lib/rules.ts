@@ -96,6 +96,22 @@ export function kickerType(k: Result): string {
   return k.feet < 3 ? "So close it hurts" : k.feet < 15 ? "Big leg, no aim" : "Parking lot legend";
 }
 
+export type Spot = { yards: number; angle: number; seed: number };
+export const ENDLESS_MAX = 400;
+/** Kick number n (from 0) of an endless run. Starts friendly, then gets longer, wider and windier. */
+export function spotFor(run: number, n: number): Spot {
+  const seed = (Math.imul(run ^ 0x9e3779b9, 2654435761) + Math.imul(n + 1, 40503 * 977)) >>> 0, r = rng(seed);
+  r(); r();
+  const far = Math.min(62, 30 + n * 2.2), yards = Math.round(20 + r() * (far - 20));
+  // Stay inside the sidelines: short kicks can be sharper than long ones.
+  const widest = Math.min(0.2 + n * 0.035, 0.62, Math.asin(Math.min(1, 21 / (yards * 0.9144))));
+  return { yards, angle: Math.round((r() * 2 - 1) * widest * 1000) / 1000, seed };
+}
+export function spotWords(s: Spot): string {
+  const a = Math.abs(s.angle);
+  return a < 0.07 ? "straight on" : `${a < 0.25 ? "just " : a > 0.45 ? "way " : ""}off to the ${s.angle > 0 ? "left" : "right"}`;
+}
+
 export type Ball = { id: string; name: string; need: number };
 export const BALLS: Ball[] = [
   { id: "leather", name: "Game ball", need: 0 },

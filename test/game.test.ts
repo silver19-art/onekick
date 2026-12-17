@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { checkName } from "@/lib/names";
 import { readSwipe, simulate, YARD, type KickInput } from "@/lib/physics";
-import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, scenarioFor, scoreFor, kickerType, unlockedBetween, windSpeed } from "@/lib/rules";
+import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, scenarioFor, scoreFor, kickerType, conditionsFrom, spotFor, spotWords, unlockedBetween, windSpeed } from "@/lib/rules";
 import { makeStore, type Store } from "@/lib/store";
 
 const calm = { sky: "clear", windX: 0, windZ: 0 } as const;
@@ -12,6 +12,14 @@ function solve(yards: number, day: number): KickInput | null {
   for (const power of [1, 0.85, 0.7]) for (let a = 0; a <= 0.5; a += 0.01) for (const aim of [a, -a]) {
     const k = { aim, power, curve: 0 };
     if (simulate(k, yards, conditionsFor(day)).made) return k;
+  }
+  return null;
+}
+function solveSpot(run: number, n: number): KickInput | null {
+  const s = spotFor(run, n);
+  for (const power of [1, 0.85, 0.7]) for (let a = 0; a <= 0.5; a += 0.01) for (const aim of [a, -a]) {
+    const k = { aim, power, curve: 0 };
+    if (simulate(k, s.yards, conditionsFrom(s.seed), s.angle).made) return k;
   }
   return null;
 }
@@ -82,6 +90,27 @@ describe("flight", () => {
     expect(simulate(k, 55, conditionsFor(D0))).toEqual(simulate(k, 55, conditionsFor(D0)));
     expect(-55 * YARD).toBeLessThan(0);
   });
+  it("handles kicks from an angle", () => {
+    const go = (aim: number, angle: number) => simulate({ aim, power: 0.85, curve: 0 }, 35, calm, angle);
+    expect(go(0, 0.5).made).toBe(true);
+    expect(go(0.09, 0.5).reason).toBe("right");
+    expect(go(-0.09, -0.5).reason).toBe("left");
+    // Mirror images must match, and a sharper angle must leave a smaller gap.
+    const gap = (angle: number) => { let n = 0; for (let a = -0.15; a < 0.15; a += 0.0005) n += +go(a, angle).made; return n; };
+    expect(Math.abs(gap(0.5) - gap(-0.5))).toBeLessThanOrEqual(2);
+    expect(gap(0.6)).toBeLessThan(gap(0.3));
+    expect(gap(0.3)).toBeLessThan(gap(0));
+  });
+  it("gives makeable endless spots that stay on the field", () => {
+    for (let run = 0; run < 25; run++) for (let n = 0; n < 40; n++) {
+      const s = spotFor(run * 7717, n), side = Math.abs(Math.sin(s.angle)) * s.yards * YARD;
+      expect(side).toBeLessThanOrEqual(21.2);
+      expect(s.yards).toBeGreaterThanOrEqual(20);
+      expect(s.yards).toBeLessThanOrEqual(62);
+      expect(solveSpot(run * 7717, n), `run ${run} kick ${n}`).not.toBeNull();
+    }
+    expect(spotWords({ yards: 30, angle: 0.5, seed: 1 })).toBe("way off to the left");
+  }, 60000);
   it("blocks a late kick from anywhere", () => {
     expect(simulate({ aim: 0, power: 1, curve: 0, late: true }, 20, calm)).toMatchObject({ made: false, reason: "blocked" });
   });
@@ -127,6 +156,15 @@ describe("server", () => {
     const l = await s.leaders(A, D0 + 7);
     expect(l.now).toEqual([{ name: "Aidan", n: 1, you: true }]);
     expect(l.ever.map((x) => [x.name, x.n, x.you])).toEqual([["Aidan", 6, true], ["Buddy", 2, false]]);
+  });
+  it("replays endless runs and only keeps what really happened", async () => {
+    const good = [0, 1, 2, 3].map((n) => solveSpot(42, n)!);
+    expect(await s.endless(A, 42, [...good, miss])).toMatchObject({ made: 4, player: { endless: 4, best: 6 } });
+    expect((await s.endless(A, 42, [miss, ...good])).player.endless).toBe(4);
+    const C = "33333333-3333-4333-8333-333333333333";
+    expect((await s.endless(C, 42, good)).made).toBe(4);
+    await s.rename(C, "Cass");
+    expect((await s.leaders(A, D0 + 7)).endless.map((l) => [l.name, l.n])).toEqual([["Aidan", 4], ["Cass", 4]]);
   });
   it("screens names", () => {
     expect(checkName("  Big  Leg ")).toEqual({ name: "Big Leg" });
