@@ -1,6 +1,6 @@
 {
   "hosting": {
     "public": "public",
-    "headers": [{ "source": "/", "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }] }]
+    "headers": [{ "source": "/sfx/**", "headers": [{ "key": "Access-Control-Allow-Origin", "value": "*" }, { "key": "Cache-Control", "value": "public, max-age=604800" }] }, { "source": "/", "headers": [{ "key": "Cache-Control", "value": "public, max-age=300" }] }]
   }
 }

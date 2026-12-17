@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { rng } from "@/lib/rules";
-import { RUSH } from "@/lib/physics";
+import { CATCH, HOLD, RUSH } from "@/lib/physics";
 import { FOOT, SHIN, SPINE, THIGH, UPPER, helmetPaint, numberPatch, numberSheet, parts, type Kit } from "./player";
 
 type Role = "block" | "rush" | "edge" | "hold" | "snap";
@@ -14,6 +14,10 @@ const READY = both(0.95, -0.75, -1.15, 1.6, 0.22, -0.75, -0.75);
 const THREE_POINT: Pose = { ...both(1.2, -0.95, -1.35, 1.95, 0.2, -1.15, -0.05, 0.05), armL: -0.6, elbowL: -1 };
 const SNAPPER = both(1.4, -0.7, -1.05, 1.35, 0.38, -1.5, -0.05, 0.02);
 const HOLDER: Pose = { lean: 0.5, head: 0.15, legL: 0.12, kneeL: 1.45, legR: -1.5, kneeR: 1.5, wide: 0.1, armL: -0.95, elbowL: -0.35, armR: -0.85, elbowR: -0.45, out: 0.02 };
+/** Hands out as a target, about knee high. */
+const TARGET: Pose = { ...HOLDER, lean: 0.42, armL: -1.2, elbowL: -0.3, armR: -1.1, elbowR: -0.4 };
+/** Arms fired back between the legs, hips driving up. */
+const FIRE = both(1.5, -0.2, -0.8, 0.8, 0.38, -0.95, -0.02, 0.02);
 const PUSH = both(0.42, -0.3, -0.4, 0.8, 0.16, -1.65, -0.45, 0.08);
 const JUMP = both(0.02, -0.25, 0.1, 0.45, 0.1, -3.0, -0.12, 0.12);
 const STAND = both(0.06, 0, -0.05, 0.1, 0.1, 0.05, -0.25, 0.16);
@@ -39,6 +43,7 @@ export class Squad {
   private leg = new THREE.Group();
   private shin = new THREE.Group();
   private hold = HOLDER;
+  private target = TARGET;
   private after = -1;
   private blocked = false;
   private joy = false;
@@ -118,6 +123,7 @@ export class Squad {
     h.root.rotation.y = -1.45 * s;
     this.leg.position.x = 0.24 * s;
     this.hold = s === 1 ? mirror(HOLDER) : HOLDER;
+    this.target = s === 1 ? mirror(TARGET) : TARGET;
   }
 
   lineUp() {
@@ -129,19 +135,19 @@ export class Squad {
   kicked(blocked: boolean) { this.after = 0; this.blocked = blocked; }
   celebrate() { this.joy = true; }
 
-  /** held: seconds since the hold. Below -0.95 nobody has moved yet. dt 0 jumps straight to the pose. */
+  /** held: seconds since the hold. Below -HOLD nobody has moved yet. dt 0 jumps straight to the pose. */
   step(dt: number, held: number) {
     this.t += dt;
     if (this.after >= 0) this.after += dt;
-    const live = held > -0.95, since = held + 0.95, kick = this.after;
-    const rush = THREE.MathUtils.clamp(since / (0.95 + RUSH), 0, 1);
+    const live = held > -HOLD, since = held + HOLD, kick = this.after;
+    const rush = THREE.MathUtils.clamp(since / (HOLD + RUSH), 0, 1);
     const ease = dt === 0 ? 1 : 1 - Math.exp(-dt * 13);
     this.men.forEach((m, n) => {
       const { role, root } = m, theirs = role === "rush" || role === "edge", beat = this.t * 9 + m.lag * 6;
       let x = m.x, z = m.z, y = 0, want: Pose;
       const churn = (p: Pose, size: number): Pose => { const s = Math.sin(beat) * size; return { ...p, legL: p.legL - s, kneeL: p.kneeL + Math.max(0, s) * 0.9, legR: p.legR + s, kneeR: p.kneeR + Math.max(0, -s) * 0.9 }; };
-      if (role === "hold") want = this.hold;
-      else if (role === "snap") want = live && since > 0.22 ? churn(PUSH, 0.12) : live ? { ...SNAPPER, armL: -0.7, armR: -0.7 } : SNAPPER;
+      if (role === "hold") want = since < CATCH ? this.target : this.hold;
+      else if (role === "snap") want = live && since > 0.34 ? churn(PUSH, 0.12) : live ? FIRE : SNAPPER;
       else if (role === "block") want = live ? churn(PUSH, 0.16) : READY;
       else want = live ? churn(PUSH, 0.24) : role === "edge" ? { ...THREE_POINT, lean: 1.05 } : THREE_POINT;
 
@@ -164,7 +170,7 @@ export class Squad {
       if ((theirs ? this.blocked : this.joy) && kick >= 0.8) y = Math.abs(Math.sin(beat * 0.8)) * 0.16;
 
       const p = m.pose;
-      for (const k of Object.keys(p) as (keyof Pose)[]) p[k] += (want[k] - p[k]) * ease;
+      for (const k of Object.keys(p) as (keyof Pose)[]) p[k] += (want[k] - p[k]) * (role === "snap" && live && since < 0.34 && dt > 0 ? 1 - Math.exp(-dt * 26) : ease);
       root.position.set(x, y, z);
       m.torso.rotation.x = p.lean;
       m.head.rotation.x = p.head;

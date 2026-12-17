@@ -44,3 +44,6 @@ next-env.d.ts
 # built by scripts/web.mjs
 /public/play.js
 /public/play.css
+
+# kept on the public site, see web/deploy.sh
+/web/public/sfx

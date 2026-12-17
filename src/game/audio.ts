@@ -1,80 +1,114 @@
-/** All sound is synthesised, so there is nothing to download or license. */
-let ac: AudioContext | null = null;
-let hum: GainNode | null = null;
-let on = true;
+import { PUBLIC_SITE } from "@/lib/site";
 
-function noise(a: AudioContext, secs: number) {
-  const b = a.createBuffer(1, a.sampleRate * secs, a.sampleRate), d = b.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  const s = a.createBufferSource();
-  s.buffer = b;
-  return s;
+/** Recorded-style clips, made with ElevenLabs (credited in the rules). They live on the public site, in /sfx. */
+const CLIPS = ["crowd", "roar", "cheer", "groan", "kick", "doink", "whistle", "chant", "drums", "firework", "pads"] as const;
+type Clip = (typeof CLIPS)[number];
+const BASE = `${process.env.NEXT_PUBLIC_SFX ?? PUBLIC_SITE}/sfx/`;
+
+const raw: Partial<Record<Clip, ArrayBuffer>> = {};
+const ready: Partial<Record<Clip, AudioBuffer>> = {};
+let ac: AudioContext | null = null;
+let out: AudioNode | null = null;
+let low: GainNode | null = null, high: GainNode | null = null;
+let music: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+let next: ReturnType<typeof setTimeout> | undefined;
+let on = true, asked = false, waiting = true, turn = 0;
+
+/** Fetched right away but only decoded after a tap, because browsers don't allow sound before one. */
+export function loadAudio() {
+  if (asked || process.env.NEXT_PUBLIC_DEVICE_ONLY) return;
+  asked = true;
+  for (const c of CLIPS) fetch(`${BASE}${c}.mp3`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject())).then((b) => { raw[c] = b; void decode(c); }).catch(() => { /* play without it */ });
 }
-/** Call from a tap or swipe: browsers only start audio there. */
+async function decode(c: Clip) {
+  const b = raw[c];
+  if (!ac || !b) return;
+  delete raw[c];
+  try { ready[c] = await ac.decodeAudioData(b); } catch { return; }
+  if (c === "crowd" || c === "roar") bed(c);
+}
+/** Folds the end of a clip over its start, so it repeats without a gap. */
+function seamless(a: AudioContext, b: AudioBuffer, secs: number) {
+  const f = Math.min(Math.floor(secs * b.sampleRate), b.length >> 1), n = b.length - f, r = a.createBuffer(b.numberOfChannels, n, b.sampleRate);
+  for (let c = 0; c < b.numberOfChannels; c++) {
+    const s = b.getChannelData(c), d = r.getChannelData(c);
+    d.set(s.subarray(0, n));
+    for (let i = 0; i < f; i++) { const u = (i / f) * (Math.PI / 2); d[i] = s[i] * Math.sin(u) + s[n + i] * Math.cos(u); }
+  }
+  return r;
+}
+/** Two crowds always running: a murmur, and a roar that the crowd meter brings in. */
+function bed(c: "crowd" | "roar") {
+  const g = c === "crowd" ? low : high;
+  if (!ac || !g) return;
+  const s = ac.createBufferSource();
+  s.buffer = seamless(ac, ready[c]!, 0.8);
+  s.loop = true;
+  s.connect(g);
+  s.start(0, Math.random() * s.buffer.duration);
+}
+/** Call from a tap or swipe. */
 export function wakeAudio() {
   if (!on) return;
   try {
-    ac ??= new AudioContext();
-    if (ac.state === "suspended") void ac.resume();
-    if (!hum) {
-      const n = noise(ac, 3), f = ac.createBiquadFilter();
-      n.loop = true; f.type = "bandpass"; f.frequency.value = 520; f.Q.value = 0.5;
-      hum = ac.createGain(); hum.gain.value = 0.035;
-      n.connect(f).connect(hum).connect(ac.destination);
-      n.start();
+    if (!ac) {
+      ac = new AudioContext();
+      const c = ac.createDynamicsCompressor();
+      c.threshold.value = -14; c.ratio.value = 5; c.attack.value = 0.004; c.release.value = 0.22;
+      c.connect(ac.destination);
+      out = c;
+      low = ac.createGain(); low.gain.value = 0; low.connect(out);
+      high = ac.createGain(); high.gain.value = 0; high.connect(out);
+      for (const k of CLIPS) void decode(k);
+      document.addEventListener("visibilitychange", () => { if (document.hidden) void ac?.suspend(); else if (on) void ac?.resume(); });
+      ambience(waiting);
     }
+    if (ac.state !== "running") void ac.resume();
   } catch { /* no audio on this device */ }
 }
 export function setSound(v: boolean) {
   on = v;
-  if (!v && ac) void ac.suspend();
-  else if (v && ac) void ac.resume();
+  if (!ac) return;
+  if (v) void ac.resume(); else void ac.suspend();
 }
-function tone(freq: number, to: number, secs: number, vol: number, type: OscillatorType = "sine", delay = 0) {
-  if (!ac || !on) return;
-  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t);
-  o.frequency.exponentialRampToValueAtTime(to, t + secs);
-  g.gain.setValueAtTime(vol, t);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + secs);
-  o.connect(g).connect(ac.destination);
-  o.start(t); o.stop(t + secs);
+function play(c: Clip, vol: number, { delay = 0, rate = 1 } = {}) {
+  const b = ready[c];
+  if (!ac || !out || !on || !b || ac.state !== "running") return null;
+  const src = ac.createBufferSource(), gain = ac.createGain();
+  src.buffer = b; src.playbackRate.value = rate; gain.gain.value = vol;
+  src.connect(gain).connect(out);
+  src.start(ac.currentTime + delay);
+  return { src, gain };
 }
-function swell(peak: number, rise: number, fall: number, freq: number) {
-  if (!ac || !on) return;
-  const t = ac.currentTime, n = noise(ac, rise + fall), f = ac.createBiquadFilter(), g = ac.createGain();
-  f.type = "bandpass"; f.frequency.setValueAtTime(freq * 0.7, t); f.frequency.linearRampToValueAtTime(freq, t + rise); f.Q.value = 0.6;
-  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + rise); g.gain.exponentialRampToValueAtTime(0.0001, t + rise + fall);
-  n.connect(f).connect(g).connect(ac.destination);
-  n.start(t);
-}
-/** The roar follows the crowd meter. */
+const vary = (by: number) => 1 + (Math.random() - 0.5) * by;
+
+/** Follows the crowd meter, 0 to 1. */
 export function setRoar(level: number) {
-  if (hum && ac) hum.gain.setTargetAtTime(0.018 + level * level * 0.2, ac.currentTime, 0.12);
+  if (!ac || !low || !high) return;
+  low.gain.setTargetAtTime(0.5 - level * 0.15, ac.currentTime, 0.2);
+  high.gain.setTargetAtTime(Math.max(0, level - 0.4) ** 1.4 * 0.95, ac.currentTime, 0.12);
+}
+/** Between kicks the drumline and the crowd take turns. Both stop for the snap. */
+export function ambience(go: boolean) {
+  waiting = go;
+  clearTimeout(next);
+  if (!ac) return;
+  if (!go) {
+    if (music) { music.gain.gain.setTargetAtTime(0, ac.currentTime, 0.12); music.src.stop(ac.currentTime + 0.7); music = null; }
+    return;
+  }
+  next = setTimeout(() => {
+    if (!document.hidden) music = turn++ % 2 ? play("chant", 0.4) : play("drums", 0.3);
+    next = setTimeout(() => ambience(waiting), 12000 + Math.random() * 9000);
+  }, 3500);
 }
 export const sfx = {
-  kick() { tone(170, 45, 0.16, 0.9); tone(900, 200, 0.04, 0.25, "triangle"); swell(0.06, 1.2, 1.4, 700); },
-  snap() { tone(320, 120, 0.07, 0.3, "triangle"); },
-  /** Stomping feet. The higher knock is there because phone speakers can't play the low part. */
-  beat() {
-    for (const [at, k] of [[0, 1], [0.15, 0.6]]) { tone(68, 42, 0.17, 0.6 * k, "sine", at); tone(190, 95, 0.09, 0.28 * k, "triangle", at); }
-  },
-  block() { tone(120, 40, 0.2, 0.9); swell(0.17, 0.12, 1.5, 380); },
-  doink() { tone(1240, 1180, 0.9, 0.35); tone(2790, 2700, 0.5, 0.16); tone(410, 395, 0.6, 0.25, "triangle"); },
-  /** One muffled boom and a crackle for each shell. */
-  fireworks(times: number[]) {
-    if (!ac || !on) return;
-    for (const at of times) {
-      tone(88, 34, 0.5, 0.42, "sine", at);
-      const t = ac.currentTime + at, n = noise(ac, 0.7), f = ac.createBiquadFilter(), g = ac.createGain();
-      f.type = "lowpass"; f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(260, t + 0.5);
-      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.26, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
-      n.connect(f).connect(g).connect(ac.destination);
-      n.start(t);
-      for (let i = 0; i < 7; i++) tone(2200 + Math.random() * 2600, 1400, 0.018, 0.035, "square", at + 0.28 + Math.random() * 0.5);
-    }
-  },
-  good() { swell(0.4, 0.18, 2.6, 1100); [523, 659, 784].forEach((f, i) => tone(f, f, 0.5, 0.09, "square", 0.1 + i * 0.11)); },
-  miss() { swell(0.17, 0.12, 1.5, 380); tone(220, 130, 0.7, 0.12, "triangle", 0.05); },
+  snap() { play("pads", 0.5, { delay: 0.1, rate: vary(0.1) }); },
+  kick() { play("kick", 1, { rate: vary(0.06) }); },
+  block() { play("pads", 0.95, { rate: 0.9 }); },
+  doink() { play("doink", 0.85, { rate: vary(0.05) }); },
+  whistle() { play("whistle", 0.3, { delay: 0.15 }); },
+  fireworks(times: number[]) { for (const at of times) play("firework", 0.4 + Math.random() * 0.15, { delay: at, rate: vary(0.3) }); },
+  good() { play("cheer", 0.95); },
+  miss() { play("groan", 0.8); },
 };

@@ -5,11 +5,10 @@ import type { Kit } from "./player";
 import { Refs } from "./refs";
 import { LOOKS, NET, buildStadium, onGrass, pad, tex, type Built, type Look } from "./stadium";
 import { Squad } from "./squad";
-import { BAR, HALF, RUSH, TOP, YARD, type Flight } from "@/lib/physics";
+import { BAR, CATCH, HALF, HOLD, RUSH, TOP, YARD, type Flight } from "@/lib/physics";
 
 const TRAIL: Record<string, string> = { leather: "#ffffff", white: "#cfe0ff", gold: "#ffcf3f", ice: "#7fe3ff", fire: "#ff6a1f", galaxy: "#b884ff" };
 
-const HOLD = 0.95;
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 export type StageEvents = { doink(): void; fireworks(): void; crossed(f: Flight): void; done(f: Flight): void };
@@ -209,11 +208,12 @@ export class Stage {
 
   /** Ball from the snapper's hands, through the air, to the hold. */
   private carry(t: number) {
-    const fly = THREE.MathUtils.clamp((t - 0.08) / 0.5, 0, 1), down = ease(THREE.MathUtils.clamp((t - 0.62) / 0.28, 0, 1));
-    const y = 0.02 + Math.sin(fly * Math.PI) * 0.55 + fly * 0.5 * (1 - down);
-    this.place(0.25 * this.side * fly * (1 - down), y, -6.1 * (1 - fly), 0);
+    // Flat and nose-first at about 35 mph, three and a half turns, so the laces arrive on top and end up facing the posts.
+    const fly = THREE.MathUtils.clamp((t - 0.09) / (CATCH - 0.09), 0, 1), down = ease(THREE.MathUtils.clamp((t - CATCH - 0.03) / (HOLD - CATCH - 0.05), 0, 1));
+    const y = (-0.08 + fly * 0.4 + Math.sin(fly * Math.PI) * 0.1) * (1 - down);
+    this.place(0.22 * this.side * fly * (1 - down), y, -6.1 * (1 - fly) - 0.12 * fly * (1 - down), 0);
     this.ball.scale.setScalar(1.7 + 0.4 * fly);
-    this.ball.rotation.set(-0.12 * down + (1 - down) * 1.35, 0, fly < 1 ? fly * 12 : 0);
+    this.ball.rotation.set(THREE.MathUtils.lerp(Math.PI / 2 - 0.07 * Math.cos(fly * Math.PI), -0.12, down), fly * 7 * Math.PI, 0);
   }
 
   kick(f: Flight, ev: StageEvents) {
@@ -225,7 +225,7 @@ export class Stage {
   private place(x: number, y: number, z: number, spin: number) {
     const far = Math.max(0, -z);
     this.ball.position.set(x, y + 0.28, z);
-    this.ball.rotation.set(-0.12 - spin, 0, 0);
+    this.ball.rotation.set(-0.12 - spin, Math.PI, 0);
     this.ball.scale.setScalar(2.1 + far * 0.035);
     this.shadow.position.set(x, 0.035, z);
     const s = 0.9 + y * 0.08 + far * 0.015;

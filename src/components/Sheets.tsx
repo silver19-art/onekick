@@ -187,13 +187,14 @@ export function Rules({ shake, onShake, sound, onSound, onClose }: { shake: bool
       <ul className="rules">
         <li>Make it and tomorrow&apos;s kick is a yard longer. You start at {START}.</li>
         <li>Miss a kick, or miss a day, and you&apos;re back to {START}.</li>
-        <li>Tap “Snap the ball,” wait for the hold, then swipe up toward the posts before the rush arrives. Faster goes farther, and a curved swipe bends the ball.</li>
+        <li>Tap “Snap the ball,” wait for the hold, then swipe up toward the posts. The rush gets there 1.6 seconds after the snap, like in a real game, so kick right away. Faster goes farther, and a curved swipe bends the ball.</li>
         <li>Watch the crowd meter. The longer you wait, the louder it gets, and the more the stadium shakes.</li>
         <li>Endless mode moves you to random spots until you miss. Play it as often as you like.</li>
         <li>Wind pushes the ball, so aim into it. Everyone gets the same weather each day.</li>
       </ul>
       <div className="row"><button aria-pressed={sound} onClick={() => onSound(!sound)}>Sound {sound ? "on" : "off"}</button><button aria-pressed={shake} onClick={() => onShake(!shake)}>Shake {shake ? "on" : "off"}</button></div>
       <button className="main" onClick={onClose}>Got it</button>
+      <p className="next">Sound effects by <a className="link" href="https://elevenlabs.io" target="_blank" rel="noreferrer">elevenlabs.io</a></p>
     </Sheet>
   );
 }

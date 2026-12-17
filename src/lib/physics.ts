@@ -16,8 +16,12 @@ const MPH = 0.447;
 
 /** late: the rush got there before the swipe did. */
 export type KickInput = { aim: number; power: number; curve: number; late?: boolean };
+/** Pro timing. The snap is caught at half a second and set down a quarter second later; a kicker is gone by 1.3 and an edge rusher arrives at 1.6. */
+export const CATCH = 0.5;
+/** Seconds from the snap until the ball is down and can be kicked. */
+export const HOLD = 0.74;
 /** Seconds from the hold until the rush arrives. */
-export const RUSH = 2.6;
+export const RUSH = 0.86;
 export type Reason = "good" | "left" | "right" | "short" | "blocked";
 export type Flight = {
   made: boolean;

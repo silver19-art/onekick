@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BURSTS } from "@/game/fireworks";
 import { Stage } from "@/game/stage";
-import { setRoar, setSound, sfx, wakeAudio } from "@/game/audio";
+import { ambience, loadAudio, setRoar, setSound, sfx, wakeAudio } from "@/game/audio";
 import { type Prefs, type Session, finishRun, loadPrefs, open, record, savePrefs } from "@/game/save";
 import { readSwipe, simulate, type KickInput, type Pt } from "@/lib/physics";
 import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spotWords, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
@@ -61,6 +61,7 @@ export default function Game() {
     let off = false, ro: ResizeObserver | undefined;
     const p = loadPrefs();
     setSound(p.sound);
+    loadAudio();
     Promise.all([document.fonts.load("60px Graduate", "0One Kick"), document.fonts.load("800 60px 'Archivo Variable'", "Home 0")]).catch(() => {}).then(() => {
       if (off) return;
       setPrefs(p);
@@ -69,7 +70,7 @@ export default function Game() {
         const s = new Stage(el);
         stage.current = s;
         s.shake = p.shake;
-        s.onBeat = () => { sfx.beat(); navigator.vibrate?.(22); };
+        s.onBeat = () => { navigator.vibrate?.(22); };
         s.onNoise = (level, db) => {
           const m = meter.current;
           setRoar(level);
@@ -115,11 +116,16 @@ export default function Game() {
     if (!s || busy.current) return;
     busy.current = true;
     wakeAudio();
+    ambience(false);
     sfx.snap();
     phase.current = "snap";
     setFlying(true);
     setTip("");
-    s.snap({ hold() { phase.current = "hold"; setTip("Kick it!"); }, late() { shoot(null); } });
+    s.snap({ hold() { phase.current = "hold"; setTip("Kick it!"); }, late() {
+      // A swipe already on its way when the rush arrives gets to finish.
+      if (pts.current.length < 2) return shoot(null);
+      setTimeout(() => { if (phase.current === "hold") shoot(null); }, 160);
+    } });
   };
 
   /** Null means the rush got home first. */
@@ -155,7 +161,8 @@ export default function Game() {
       doink() { sfx.doink(); navigator.vibrate?.(40); },
       crossed(x) {
         setCall(x.made ? "It's good!" : x.reason === "blocked" ? "Blocked" : x.reason === "short" ? "Short" : `Wide ${x.reason}`);
-        if (x.made) sfx.good(); else if (x.reason !== "blocked") sfx.miss();
+        sfx.whistle();
+        if (x.made) sfx.good(); else sfx.miss();
       },
       async done() {
         if (saved) {
@@ -172,6 +179,7 @@ export default function Game() {
             finishRun(ses!, run.id, kicks.current, run.n).then(setSes);
           }
         }
+        ambience(true);
         setTimeout(() => { setCall(""); setFlying(false); busy.current = false; }, saved || mode === "endless" ? 0 : 500);
       },
     });
