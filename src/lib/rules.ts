@@ -71,7 +71,7 @@ export function scenarioFrom(seed: number): Scenario {
   if (k < 0.16) return { us: them, them, clock: "", period: "Overtime", tag: "overtime", line: "Overtime, tied. Make it and you win.", good: `You win ${them + 3}-${them} in overtime.`, bad: `Still tied at ${them}.` };
   const down = k < 0.4 ? 0 : k < 0.58 ? 1 : k < 0.78 ? 2 : 3, us = them - down;
   const tag = down ? `down ${down}, ${clock} left` : `tied, ${clock} left`;
-  const line = `${down ? `Down ${down}` : "Tied"} with ${clock} left. Make it ${down === 3 ? "to force overtime" : "and you win"}.`;
+  const line = `${down ? `Down ${down}` : "Tied"} with ${clock} left. Make it ${down === 3 ? "to tie" : "and you win"}.`;
   return {
     us, them, clock, period: "4th", tag, line,
     good: down === 3 ? `Tied at ${them}. You're going to overtime.` : `You win ${us + 3}-${them}.`,

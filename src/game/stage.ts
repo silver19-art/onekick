@@ -113,7 +113,12 @@ export class Stage {
       const look = LOOKS[o.stadium] ?? LOOKS.hometown;
       this.build(look);
       if (this.squad) { this.scene.remove(this.squad.root); free(this.squad.root); }
-      this.squad = new Squad(look.zone);
+      const cream = "#fff6e6", night = o.stadium === "moon" ? "#d4602a" : "#222a5e";
+      this.squad = new Squad(
+        { jersey: look.zone, trim: cream, pants: cream, helmet: look.zone, stripe: cream, sock: look.zone },
+        { jersey: night, trim: "#ffce2b", pants: "#c3c9dd", helmet: night, stripe: "#ffce2b", sock: night },
+        this.glow,
+      );
       this.scene.add(this.squad.root);
     }
     this.squad!.lineUp();
