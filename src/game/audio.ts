@@ -7,7 +7,7 @@ type Clip = (typeof CLIPS)[number];
 const FIT: Record<Clip, [skip: number, gain: number]> = {
   crowd: [0, 4.5], roar: [0, 1], cheer: [0.3, 2.8], groan: [0.2, 3], kick: [0.42, 1.4], doink: [0.16, 1], whistle: [0.04, 1], chant: [0, 1], drums: [0.9, 5], firework: [0, 4], pads: [1.24, 6],
 };
-const BASE = `${process.env.NEXT_PUBLIC_SFX ?? PUBLIC_SITE}/sfx/`;
+const BASE = `${PUBLIC_SITE}/sfx/`;
 
 const raw: Partial<Record<Clip, ArrayBuffer>> = {};
 const ready: Partial<Record<Clip, AudioBuffer>> = {};

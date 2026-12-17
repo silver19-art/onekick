@@ -26,6 +26,7 @@
 </head>
 <body>
 <div id="app"></div>
+<script>addEventListener('error',function(){if(!document.getElementById('app').firstChild)document.getElementById('down').style.display='grid'})</script>
 <p id="down">The game didn't load. Check your connection and refresh.</p>
 <noscript><p style="color:#fff;padding:24px">One Kick needs JavaScript turned on.</p></noscript>
 <script src="https://onekick-three.vercel.app/play.js" onerror="document.getElementById('down').style.display='grid'"></script>

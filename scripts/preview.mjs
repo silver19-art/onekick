@@ -5,7 +5,7 @@ const r = await build({
   stdin: { contents: `import "@fontsource/graduate/latin-400.css";import "@fontsource-variable/archivo/wght.css";import "./src/app/globals.css";import {createRoot} from "react-dom/client";import {createElement} from "react";import Game from "./src/components/Game";createRoot(document.getElementById("app")).render(createElement(Game));`, resolveDir: process.cwd(), loader: "tsx" },
   bundle: true, minify: true, write: false, outdir: "out", format: "iife", target: "es2022", jsx: "automatic", tsconfig: "tsconfig.json",
   loader: { ".woff2": "dataurl", ".woff": "empty" },
-  define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_DEVICE_ONLY": '"1"' },
+  define: { "process.env": "{}", "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_DEVICE_ONLY": '"1"' },
 });
 const js = r.outputFiles.find((f) => f.path.endsWith(".js")).text.replaceAll("</script", "<\\/script");
 const css = r.outputFiles.find((f) => f.path.endsWith(".css")).text;
