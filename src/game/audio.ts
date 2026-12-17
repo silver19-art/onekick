@@ -1,0 +1,57 @@
+/** All sound is synthesised, so there is nothing to download or license. */
+let ac: AudioContext | null = null;
+let hum: GainNode | null = null;
+let on = true;
+
+function noise(a: AudioContext, secs: number) {
+  const b = a.createBuffer(1, a.sampleRate * secs, a.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  const s = a.createBufferSource();
+  s.buffer = b;
+  return s;
+}
+/** Call from a tap or swipe: browsers only start audio there. */
+export function wakeAudio() {
+  if (!on) return;
+  try {
+    ac ??= new AudioContext();
+    if (ac.state === "suspended") void ac.resume();
+    if (!hum) {
+      const n = noise(ac, 3), f = ac.createBiquadFilter();
+      n.loop = true; f.type = "bandpass"; f.frequency.value = 520; f.Q.value = 0.5;
+      hum = ac.createGain(); hum.gain.value = 0.035;
+      n.connect(f).connect(hum).connect(ac.destination);
+      n.start();
+    }
+  } catch { /* no audio on this device */ }
+}
+export function setSound(v: boolean) {
+  on = v;
+  if (!v && ac) void ac.suspend();
+  else if (v && ac) void ac.resume();
+}
+function tone(freq: number, to: number, secs: number, vol: number, type: OscillatorType = "sine", delay = 0) {
+  if (!ac || !on) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t);
+  o.frequency.exponentialRampToValueAtTime(to, t + secs);
+  g.gain.setValueAtTime(vol, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + secs);
+  o.connect(g).connect(ac.destination);
+  o.start(t); o.stop(t + secs);
+}
+function swell(peak: number, rise: number, fall: number, freq: number) {
+  if (!ac || !on) return;
+  const t = ac.currentTime, n = noise(ac, rise + fall), f = ac.createBiquadFilter(), g = ac.createGain();
+  f.type = "bandpass"; f.frequency.setValueAtTime(freq * 0.7, t); f.frequency.linearRampToValueAtTime(freq, t + rise); f.Q.value = 0.6;
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + rise); g.gain.exponentialRampToValueAtTime(0.0001, t + rise + fall);
+  n.connect(f).connect(g).connect(ac.destination);
+  n.start(t);
+}
+export const sfx = {
+  kick() { tone(170, 45, 0.16, 0.9); tone(900, 200, 0.04, 0.25, "triangle"); swell(0.06, 1.2, 1.4, 700); },
+  doink() { tone(1240, 1180, 0.9, 0.35); tone(2790, 2700, 0.5, 0.16); tone(410, 395, 0.6, 0.25, "triangle"); },
+  good() { swell(0.4, 0.18, 2.6, 1100); [523, 659, 784].forEach((f, i) => tone(f, f, 0.5, 0.09, "square", 0.1 + i * 0.11)); },
+  miss() { swell(0.17, 0.12, 1.5, 380); tone(220, 130, 0.7, 0.12, "triangle", 0.05); },
+};

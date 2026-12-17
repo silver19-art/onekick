@@ -1,0 +1,128 @@
+/**
+ * Ball flight. Pure and fixed-step: the browser runs it to animate the kick and
+ * the server runs it again on the same three numbers to decide if it was good.
+ * Metres and seconds. The ball starts at the origin and travels toward -z.
+ */
+import type { Conditions } from "./rules";
+
+export const YARD = 0.9144;
+export const HALF = 2.82; // half the 18.5 ft gap between uprights
+export const BAR = 3.05;
+export const TOP = 10.7;
+const POST_R = 0.1;
+const BALL_R = 0.11;
+const DT = 1 / 240;
+const MPH = 0.447;
+
+export type KickInput = { aim: number; power: number; curve: number };
+export type Reason = "good" | "left" | "right" | "short";
+export type Flight = {
+  made: boolean;
+  reason: Reason;
+  hitPost: boolean;
+  /** Feet from the nearest edge at the goal line: room to spare if good, distance missed if not. */
+  feet: number;
+  /** x,y,z sampled at 60 per second */
+  path: number[];
+  crossAt: number;
+  doinkAt: number;
+};
+
+const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
+const q = (n: number) => Math.round(n * 1e4) / 1e4;
+
+export function cleanInput(i: KickInput): KickInput {
+  return { aim: q(clamp(i.aim, -0.8, 0.8)), power: q(clamp(i.power, 0, 1)), curve: q(clamp(i.curve, -1, 1)) };
+}
+
+export function simulate(raw: KickInput, yards: number, c: Conditions): Flight {
+  const k = cleanInput(raw);
+  const goal = -yards * YARD;
+  const heavy = c.sky === "rain" ? 0.975 : c.sky === "snow" ? 0.96 : 1;
+  const speed = (15.5 + 22.5 * k.power) * heavy;
+  const loft = 0.53;
+  const flat = Math.cos(loft) * speed;
+  let vx = Math.sin(k.aim) * flat, vy = Math.sin(loft) * speed, vz = -Math.cos(k.aim) * flat;
+  let x = 0, y = 0.15, z = 0;
+  // Crosswind is exaggerated on purpose: reading it is the skill that matters from long range.
+  const wx = c.windX * MPH * 1.75, wz = c.windZ * MPH;
+  const drag = 0.0052, bend = k.curve * 0.17;
+  const path: number[] = [x, y, z];
+  let made = false, reason: Reason = "short", hitPost = false, crossAt = -1, doinkAt = -1, feet = 0, crossed = false, cool = 0;
+
+  for (let n = 1; n <= 240 * 7; n++) {
+    // Wind eases in with height, so it is calmer at grass level.
+    const gust = clamp(0.35 + y / 12, 0.35, 1);
+    const rx = vx - wx * gust, rz = vz - wz * gust;
+    const s = Math.sqrt(rx * rx + vy * vy + rz * rz);
+    vx += (-drag * s * rx - vz * bend) * DT;
+    vy += (-9.81 - drag * s * vy) * DT;
+    vz += (-drag * s * rz + vx * bend) * DT;
+    const pz = z;
+    x += vx * DT; y += vy * DT; z += vz * DT;
+
+    if (cool > 0) cool--;
+    else if (Math.abs(z - goal) < 0.4) {
+      const R = POST_R + BALL_R;
+      for (const side of [-HALF - POST_R, HALF + POST_R]) {
+        const dx = x - side, dz = z - goal, d = Math.sqrt(dx * dx + dz * dz);
+        if (y > BAR && y < TOP && d < R && d > 0) {
+          const nx = dx / d, nz = dz / d, vn = vx * nx + vz * nz;
+          if (vn < 0) { vx -= 1.55 * vn * nx; vz -= 1.55 * vn * nz; vx *= 0.8; vz *= 0.8; hitPost = true; doinkAt = n * DT; cool = 24; }
+        }
+      }
+      const dy = y - (BAR - POST_R), dz = z - goal, d = Math.sqrt(dy * dy + dz * dz);
+      if (Math.abs(x) < HALF && d < R && d > 0) {
+        const ny = dy / d, nz = dz / d, vn = vy * ny + vz * nz;
+        if (vn < 0) { vy -= 1.6 * vn * ny; vz -= 1.6 * vn * nz; hitPost = true; doinkAt = n * DT; cool = 24; }
+      }
+    }
+
+    if (!crossed && pz > goal && z <= goal) {
+      crossed = true;
+      crossAt = n * DT;
+      const side = HALF - Math.abs(x), up = y - BAR;
+      if (side > 0 && up > 0) { made = true; reason = "good"; feet = Math.min(side, up) * 3.281; }
+      else if (side <= 0) { reason = x < 0 ? "left" : "right"; feet = -side * 3.281; }
+      else { reason = "short"; feet = -up * 3.281; }
+    }
+    if (y < 0.12) {
+      y = 0.12; vy = Math.abs(vy) * 0.45; vx *= 0.7; vz *= 0.7;
+      if (!crossed && feet === 0) feet = Math.abs(z - goal) * 3.281;
+    }
+    if (n % 4 === 0) path.push(x, y, z);
+    if (crossed && n * DT > crossAt + 1.6) break;
+    if (!crossed && y <= 0.13 && vx * vx + vz * vz < 1) break;
+  }
+  if (!made && hitPost && !crossed) {
+    reason = Math.abs(x) < HALF * 0.8 ? "short" : x < 0 ? "left" : "right";
+    feet = 0;
+  }
+  return { made, reason, hitPost, feet: Math.max(0, feet), path, crossAt, doinkAt };
+}
+
+/** Turn a finger path (CSS pixels, y down) into power and curve. Aim needs the camera, so the stage works it out. */
+export type Pt = { x: number; y: number; t: number };
+export function readSwipe(pts: Pt[], height: number): { dx: number; dy: number; power: number; curve: number } | null {
+  if (pts.length < 2) return null;
+  const a = pts[0], b = pts[pts.length - 1];
+  const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy);
+  if (dy > -40 || len < 50 || Math.abs(dx) > -dy * 1.6) return null;
+  // Speed over the last stretch of the swipe, measured in screen heights per second.
+  const ref = clamp(height, 560, 900);
+  let i = pts.length - 1;
+  while (i > 0 && b.t - pts[i - 1].t < 130) i--;
+  if (i === pts.length - 1) i--;
+  const s = pts[i];
+  const v = Math.hypot(b.x - s.x, b.y - s.y) / Math.max(b.t - s.t, 16) * 1000 / ref;
+  const power = clamp((v - 0.25) / 2.1, 0, 1);
+  let bow = 0;
+  for (const p of pts) {
+    const off = ((p.x - a.x) * dy - (p.y - a.y) * dx) / len / len;
+    if (Math.abs(off) > Math.abs(bow)) bow = off;
+  }
+  // A path that bulges left hooks back right, and the other way round.
+  const dead = 0.035;
+  const curve = Math.abs(bow) < dead ? 0 : clamp((bow - Math.sign(bow) * dead) / 0.2, -1, 1);
+  return { dx, dy, power, curve };
+}

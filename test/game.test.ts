@@ -1,0 +1,116 @@
+import { PGlite } from "@electric-sql/pglite";
+import { beforeAll, describe, expect, it } from "vitest";
+import { checkName } from "@/lib/names";
+import { readSwipe, simulate, YARD, type KickInput } from "@/lib/physics";
+import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, unlockedBetween, windSpeed } from "@/lib/rules";
+import { makeStore, type Store } from "@/lib/store";
+
+const calm = { sky: "clear", windX: 0, windZ: 0 } as const;
+const D0 = dayKey(Date.UTC(2026, 11, 17, 18));
+/** Search for a kick that goes in, to play a perfect player. */
+function solve(yards: number, day: number): KickInput | null {
+  for (const power of [1, 0.85, 0.7]) for (let a = 0; a <= 0.5; a += 0.01) for (const aim of [a, -a]) {
+    const k = { aim, power, curve: 0 };
+    if (simulate(k, yards, conditionsFor(day)).made) return k;
+  }
+  return null;
+}
+const miss: KickInput = { aim: 0.8, power: 1, curve: 0 };
+
+describe("rules", () => {
+  it("starts at 20, adds a yard a day, and stops at 80", () => {
+    expect([0, 1, 33, 48, 49, 99].map(distanceFor)).toEqual([20, 21, 53, 68, 69, 80]);
+  });
+  it("ends a streak when a day is skipped", () => {
+    const r = { streak: 5, best: 5, lastDay: 100 };
+    expect([100, 101, 102].map((d) => liveStreak(r, d))).toEqual([5, 5, 0]);
+  });
+  it("flips at midnight Eastern", () => {
+    expect(dayKey(Date.UTC(2026, 11, 18, 4, 59, 59))).toBe(D0);
+    expect(dayKey(Date.UTC(2026, 11, 18, 5, 0, 0))).toBe(D0 + 1);
+    expect(msToNextDay(Date.UTC(2026, 11, 18, 4, 59, 0))).toBe(60000);
+  });
+  it("unlocks each item once", () => {
+    expect(unlockedBetween(2, 3).map((u) => u.id)).toEqual(["white"]);
+    expect(unlockedBetween(3, 3)).toEqual([]);
+    expect(BALLS.at(-1)!.need).toBe(50);
+  });
+  it("gives a fair, makeable kick from every distance for two years", () => {
+    for (let d = D0; d < D0 + 730; d++) {
+      expect(windSpeed(conditionsFor(d))).toBeLessThanOrEqual(21);
+      for (const y of [20, 50, 69, 80]) expect(solve(y, d), `day ${d} from ${y}`).not.toBeNull();
+    }
+  }, 120000);
+});
+
+describe("flight", () => {
+  it("calls the four results", () => {
+    expect(simulate({ aim: 0, power: 0.8, curve: 0 }, 40, calm).reason).toBe("good");
+    expect(simulate({ aim: -0.3, power: 0.8, curve: 0 }, 40, calm).reason).toBe("left");
+    expect(simulate({ aim: 0.3, power: 0.8, curve: 0 }, 40, calm).reason).toBe("right");
+    expect(simulate({ aim: 0, power: 0, curve: 0 }, 60, calm).reason).toBe("short");
+  });
+  it("is pushed by wind and bent by curve, the way the screen says", () => {
+    const x = (c: number, w: number) => { const p = simulate({ aim: 0, power: 0.8, curve: c }, 40, { ...calm, windX: w }).path; return p[p.length - 3]; };
+    expect(x(0, 10)).toBeGreaterThan(0.5);
+    expect(x(0, -10)).toBeLessThan(-0.5);
+    expect(x(0.5, 0)).toBeGreaterThan(0.5);
+  });
+  it("can hit the post", () => {
+    let hit = 0;
+    for (let a = 0; a < 0.2; a += 0.0005) hit += +simulate({ aim: a, power: 0.6, curve: 0 }, 40, calm).hitPost;
+    expect(hit).toBeGreaterThan(0);
+  });
+  it("gives the same answer twice", () => {
+    const k = { aim: 0.0312345, power: 0.77777, curve: 0.1 };
+    expect(simulate(k, 55, conditionsFor(D0))).toEqual(simulate(k, 55, conditionsFor(D0)));
+    expect(-55 * YARD).toBeLessThan(0);
+  });
+  it("ignores taps, sideways and downward swipes", () => {
+    const go = (x: number, y: number) => readSwipe([{ x: 200, y: 600, t: 0 }, { x: 200 + x, y: 600 + y, t: 150 }], 800);
+    expect(go(0, -5)).toBeNull();
+    expect(go(300, -60)).toBeNull();
+    expect(go(0, 300)).toBeNull();
+    expect(go(10, -300)!.power).toBeGreaterThan(0.5);
+  });
+});
+
+describe("server", () => {
+  let s: Store;
+  beforeAll(async () => { const db = new PGlite(); s = await makeStore(async (t, p = []) => (await db.query(t, p)).rows as never); }, 60000);
+  const A = "11111111-1111-4111-8111-111111111111", B = "22222222-2222-4222-8222-222222222222";
+
+  it("counts one kick a day, even when sent twice at once", async () => {
+    const k = solve(20, D0)!;
+    const [a, b] = await Promise.all([s.kick(A, D0, k), s.kick(A, D0, miss)]);
+    expect(a.kick).toEqual(b.kick);
+    expect((await s.stats(D0)).kicks).toBe(1);
+    const again = await s.kick(A, D0, miss);
+    expect(again.kick.made).toBe(true);
+    expect(again.player).toMatchObject({ streak: 1, best: 1 });
+  });
+  it("moves back a yard a day, then resets on a miss and keeps the best", async () => {
+    for (let i = 1; i < 6; i++) expect((await s.kick(A, D0 + i, solve(20 + i, D0 + i)!)).kick).toMatchObject({ yards: 20 + i, made: true });
+    const m = await s.kick(A, D0 + 6, miss);
+    expect(m.kick).toMatchObject({ yards: 26, made: false });
+    expect(m.player).toMatchObject({ streak: 0, best: 6 });
+    expect((await s.kick(A, D0 + 7, solve(20, D0 + 7)!)).kick.yards).toBe(20);
+  });
+  it("resets after a skipped day", async () => {
+    await s.kick(B, D0, solve(20, D0)!);
+    await s.kick(B, D0 + 1, solve(21, D0 + 1)!);
+    expect((await s.kick(B, D0 + 3, solve(20, D0 + 3)!)).kick.yards).toBe(20);
+  });
+  it("lists only named players whose streak is alive", async () => {
+    expect((await s.leaders(A, D0 + 7)).now).toEqual([]);
+    expect(await s.rename(A, "Aidan")).toBe(true);
+    await s.rename(B, "Buddy");
+    const l = await s.leaders(A, D0 + 7);
+    expect(l.now).toEqual([{ name: "Aidan", n: 1, you: true }]);
+    expect(l.ever.map((x) => [x.name, x.n, x.you])).toEqual([["Aidan", 6, true], ["Buddy", 2, false]]);
+  });
+  it("screens names", () => {
+    expect(checkName("  Big  Leg ")).toEqual({ name: "Big Leg" });
+    for (const n of ["a", "x".repeat(15), "<b>hi</b>", "fuck", "f u c k", null]) expect(checkName(n)).toHaveProperty("error");
+  });
+});

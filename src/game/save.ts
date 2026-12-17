@@ -1,0 +1,74 @@
+import type { Kick, Leader, Player, Stats } from "@/lib/store";
+import { cleanInput, simulate, type KickInput } from "@/lib/physics";
+import { conditionsFor, dayKey, distanceFor, liveStreak } from "@/lib/rules";
+
+export type Session = { mode: "online" | "device"; day: number; player: Player; kick: Kick | null; stats: Stats | null };
+export type Prefs = { ball: string; stadium: string; sound: boolean; seen: boolean };
+
+const ME = "onekick:me", PENDING = "onekick:pending", PREFS = "onekick:prefs";
+const get = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
+const put = (k: string, v: unknown) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
+
+const fresh: Player = { streak: 0, best: 0, lastDay: null, name: null };
+export const loadPrefs = (): Prefs => ({ ball: "leather", stadium: "hometown", sound: true, seen: false, ...get<Prefs>(PREFS) });
+export const savePrefs = (p: Prefs) => put(PREFS, p);
+
+async function call<T>(url: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {
+  const r = await fetch(url, { ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true } : {}), signal: AbortSignal.timeout(6000) });
+  return { ok: r.ok, status: r.status, data: await r.json() };
+}
+
+function device(): Session {
+  const day = dayKey(), s = get<{ player: Player; kick: Kick | null }>(ME);
+  return { mode: "device", day, player: s?.player ?? fresh, kick: s?.kick?.day === day ? s.kick : null, stats: null };
+}
+
+/** Throws when the server should answer but can't, so nobody loses a streak to a bad connection. */
+export async function open(): Promise<Session> {
+  if (process.env.NEXT_PUBLIC_DEVICE_ONLY) return device();
+  const wait = get<{ day: number } & KickInput>(PENDING);
+  if (wait) {
+    const r = await call("/api/kick", wait);
+    if (r.ok || r.status === 409 || r.status === 400) put(PENDING, null);
+  }
+  const r = await call<{ online: boolean; day: number; player: Player | null; kick: Kick | null; stats: Stats }>("/api/me");
+  if (!r.ok) throw new Error("unreachable");
+  if (!r.data.online) return device();
+  return { mode: "online", day: r.data.day, player: r.data.player ?? fresh, kick: r.data.kick, stats: r.data.stats };
+}
+
+/** Saved the moment the ball leaves the foot, before anyone knows the result. */
+export async function record(s: Session, raw: KickInput): Promise<Session> {
+  const input = cleanInput(raw);
+  if (s.mode === "device") {
+    const alive = liveStreak(s.player, s.day), yards = distanceFor(alive), f = simulate(input, yards, conditionsFor(s.day));
+    const streak = f.made ? alive + 1 : 0;
+    const player = { ...s.player, streak, best: Math.max(s.player.best, streak), lastDay: s.day };
+    const kick: Kick = { day: s.day, yards, made: f.made, reason: f.reason, feet: f.feet, hitPost: f.hitPost };
+    put(ME, { player, kick });
+    return { ...s, player, kick };
+  }
+  const body = { day: s.day, ...input };
+  put(PENDING, body);
+  for (let i = 0; ; i++) {
+    try {
+      const r = await call<{ kick: Kick; player: Player; stats: Stats }>("/api/kick", body);
+      if (r.ok) { put(PENDING, null); return { ...s, ...r.data }; }
+      if (r.status === 409) { put(PENDING, null); throw new Error("late"); }
+    } catch (e) {
+      if ((e as Error).message === "late" || i >= 2) throw e;
+    }
+    if (i >= 2) throw new Error("unsaved");
+    await new Promise((ok) => setTimeout(ok, 1200 * (i + 1)));
+  }
+}
+export async function setName(name: string): Promise<string> {
+  const r = await call<{ name?: string; error?: string }>("/api/name", { name });
+  if (!r.ok || !r.data.name) throw new Error(r.data.error ?? "Couldn't save that. Try again.");
+  return r.data.name;
+}
+export async function leaders() {
+  const r = await call<{ now: Leader[]; ever: Leader[] }>("/api/leaderboard");
+  if (!r.ok) throw new Error();
+  return r.data;
+}

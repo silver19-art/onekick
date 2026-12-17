@@ -1,0 +1,159 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { leaders, setName, type Prefs, type Session } from "@/game/save";
+import type { Kick, Leader } from "@/lib/store";
+import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
+
+export function Wind({ cond }: { cond: Conditions }) {
+  const mph = windSpeed(cond), turn = (Math.atan2(cond.windX, -cond.windZ) * 180) / Math.PI;
+  return (
+    <p className="wind">
+      <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" style={{ transform: `rotate(${mph ? turn : 0}deg)` }}><path d="M12 2 19 13h-4.6v9H9.6v-9H5z" fill="currentColor" /></svg>
+      <span><b>{mph} mph</b> {windWords(cond)}<br />{skyWords[cond.sky]}</span>
+    </p>
+  );
+}
+
+function Sheet({ title, children, onClose, tone }: { title: string; children: ReactNode; onClose: () => void; tone?: string }) {
+  const box = useRef<HTMLDialogElement>(null), head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { const d = box.current; if (d && !d.open) { d.showModal(); head.current?.focus(); } }, []);
+  return (
+    <dialog ref={box} className={`sheet ${tone ?? ""}`} aria-label={title} onCancel={(e) => { e.preventDefault(); onClose(); }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div>
+        <div className="top"><h2 tabIndex={-1} ref={head}>{title}</h2><button className="x" aria-label="Close" onClick={onClose}><svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true"><path d="M4 4l12 12M16 4 4 16" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg></button></div>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+const inches = (ft: number) => (ft < 1 ? `${Math.max(1, Math.round(ft * 12))} in` : ft < 10 ? `${ft.toFixed(1)} ft` : `${Math.round(ft)} ft`);
+export const headline = (k: Kick) => (k.made ? (k.hitPost ? "Off the post and in!" : "It's good!") : k.hitPost ? "Off the post" : k.reason === "short" ? "Short" : `Wide ${k.reason}`);
+function detail(k: Kick) {
+  if (k.made) return k.hitPost ? `${k.yards} yards, and it needed the bounce.` : k.feet < 1.5 ? `${k.yards} yards, with ${inches(k.feet)} to spare.` : `${k.yards} yards, clean through.`;
+  if (k.hitPost) return `${k.yards} yards, and the post said no.`;
+  return `${k.yards} yards, missed by ${inches(k.feet)}.`;
+}
+export function shareText(k: Kick, streak: number, lost: number, url: string) {
+  const c = conditionsFor(k.day);
+  const l = [`One Kick #${gameNumber(k.day)} 🏈`, `${k.yards} yards, ${windSpeed(c)} mph wind${c.sky === "clear" ? "" : `, ${skyWords[c.sky].toLowerCase()}`}`];
+  if (k.made) l.push(`✅ ${headline(k)} Streak: ${streak}`);
+  else l.push(`❌ ${headline(k)}${k.feet ? ` by ${inches(k.feet)}` : ""}.${lost ? ` ${lost}-day streak, gone.` : ""}`);
+  if (url) l.push(url);
+  return l.join("\n");
+}
+
+function Countdown() {
+  const [ms, set] = useState(() => msToNextDay());
+  useEffect(() => { const t = setInterval(() => set(msToNextDay()), 1000); return () => clearInterval(t); }, []);
+  const s = Math.max(0, Math.floor(ms / 1000)), p = (n: number) => String(n).padStart(2, "0");
+  return <b className="num">{Math.floor(s / 3600)}:{p(Math.floor(s / 60) % 60)}:{p(s % 60)}</b>;
+}
+
+export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadium)[]; onName: (n: string) => void; onPractice: () => void; onLocker: () => void; onLeaders: () => void; onClose: () => void }) {
+  const k = p.ses.kick!, { streak, best, name } = p.ses.player, st = p.ses.stats;
+  const [said, say] = useState("");
+  const lost = k.made ? 0 : k.yards - START;
+  const share = async () => {
+    const url = process.env.NEXT_PUBLIC_DEVICE_ONLY ? "" : location.host;
+    const text = shareText(k, streak, lost, url);
+    if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { await navigator.share({ text }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } }
+    try { await navigator.clipboard.writeText(text); say("Copied"); } catch { say("Couldn't copy"); }
+    setTimeout(() => say(""), 2000);
+  };
+  const tomorrow = distanceFor(streak);
+  return (
+    <Sheet title={headline(k)} onClose={p.onClose} tone={k.made ? "good" : "miss"}>
+      <p className="lead">{detail(k)} {k.yards === RECORD_YARDS && k.made && "That ties the longest field goal in pro history. "}{k.yards === RECORD_YARDS + 1 && k.made && "That's longer than any field goal ever made in a pro game. "}{lost > 0 && `Your ${lost}-day streak is over.`}</p>
+      <dl>
+        <div><dt>Streak</dt><dd>{streak}</dd></div>
+        <div><dt>Best</dt><dd>{best}</dd></div>
+        <div><dt>Tomorrow</dt><dd>{tomorrow}<small> yd</small></dd></div>
+      </dl>
+      {st && st.kicks > 0 && (
+        <div className="crowd">
+          <div className="bar" aria-hidden="true"><i style={{ width: `${(st.makes / st.kicks) * 100}%` }} /></div>
+          <p>{st.kicks === 1 ? "You're the first to kick today." : `${st.makes.toLocaleString()} of ${st.kicks.toLocaleString()} players made it today (${Math.round((st.makes / st.kicks) * 100)}%).`}</p>
+        </div>
+      )}
+      {p.unsaved && <p className="warn">This kick hasn&apos;t saved yet. Reopen the page today with a connection and it will send.</p>}
+      {p.fresh.length > 0 && <p className="won"><span>Unlocked: {p.fresh.map((f) => f.name).join(", ")}</span><button onClick={p.onLocker}>Open locker</button></p>}
+      {p.ses.mode === "online" && !name && <NameForm onName={p.onName} />}
+      <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={p.onPractice}>Practice</button></div>
+      <p className="next">Next kick in <Countdown />{p.ses.mode === "online" && name && <button className="link" onClick={p.onLeaders}>See the leaders</button>}</p>
+    </Sheet>
+  );
+}
+
+function NameForm({ onName }: { onName: (n: string) => void }) {
+  const [v, set] = useState(""), [err, fail] = useState(""), [wait, hold] = useState(false);
+  return (
+    <form className="name" onSubmit={async (e) => {
+      e.preventDefault();
+      hold(true); fail("");
+      try { onName(await setName(v)); } catch (x) { fail((x as Error).message || "Couldn't save that. Try again."); hold(false); }
+    }}>
+      <label htmlFor="nm">Put a name on the leaderboard. Anyone can see it.</label>
+      <div className="row"><input id="nm" value={v} maxLength={14} autoComplete="off" placeholder="Nickname" onChange={(e) => set(e.target.value)} /><button disabled={wait || v.trim().length < 2}>Add name</button></div>
+      {err && <p className="warn" role="alert">{err}</p>}
+    </form>
+  );
+}
+
+const SWATCH: Record<string, string> = {
+  leather: "#8f4722", white: "#eef3ff", gold: "#f2b21c", ice: "#8fdcff", fire: "linear-gradient(#ffd43a,#ff5a14 55%,#b3160c)", galaxy: "linear-gradient(135deg,#e0508c,#3b1d8f 50%,#2e7dff)",
+  hometown: "linear-gradient(#10184f,#4b3a86 45%,#f08a5d 70%,#2c8a4b 71%)", bowl: "linear-gradient(#071a4a,#3f86d6 70%,#239152 71%)", downtown: "linear-gradient(#1a1147,#5b2a86 40%,#e0508c 70%,#1f8a66 71%)", moon: "linear-gradient(#05060f,#1c2850 70%,#a3a8ba 71%)",
+};
+export function Locker({ prefs, best, change, onClose }: { prefs: Prefs; best: number; change: (p: Partial<Prefs>) => void; onClose: () => void }) {
+  const set = (title: string, list: (Ball | Stadium)[], slot: "ball" | "stadium") => (
+    <fieldset>
+      <legend>{title}</legend>
+      <div className={`shelf ${slot}`}>
+        {list.map((u) => {
+          const open = best >= u.need;
+          return (
+            <button key={u.id} disabled={!open} aria-pressed={prefs[slot] === u.id} onClick={() => change({ [slot]: u.id })}>
+              <i style={{ background: SWATCH[u.id] }} /><b>{u.name}</b><small>{open ? (prefs[slot] === u.id ? "In use" : "Use") : `${u.need}-day streak`}</small>
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+  return <Sheet title="Locker" onClose={onClose}><p className="lead">Your best streak opens these, and they stay open if you miss. They change the look, not the kick.</p>{set("Balls", BALLS, "ball")}{set("Stadiums", STADIUMS, "stadium")}</Sheet>;
+}
+
+export function Leaders({ online, onClose }: { online: boolean; onClose: () => void }) {
+  const [tab, go] = useState<"now" | "ever">("now");
+  const [d, set] = useState<{ now: Leader[]; ever: Leader[] } | null>(null);
+  const [bad, fail] = useState(false);
+  useEffect(() => { if (online) leaders().then(set, () => fail(true)); }, [online]);
+  const list = d?.[tab];
+  return (
+    <Sheet title="Longest streaks" onClose={onClose}>
+      {!online ? <p className="lead">The shared leaderboard turns on when the game goes live. Until then your streak stays on this device.</p> : (
+        <>
+          <div className="tabs"><button aria-pressed={tab === "now"} onClick={() => go("now")}>Alive now</button><button aria-pressed={tab === "ever"} onClick={() => go("ever")}>All time</button></div>
+          {bad && <p className="lead">Couldn&apos;t load the leaders. Close this and try again.</p>}
+          {!bad && !d && <p className="lead">Loading…</p>}
+          {list?.length === 0 && <p className="lead">Nobody&apos;s on the board yet. Make a kick, add your name, and you&apos;re first.</p>}
+          {!!list?.length && <ol className="board">{list.map((l, i) => <li key={i} className={l.you ? "you" : ""}><span>{i + 1}</span><b>{l.name}{l.you && " (you)"}</b><em>{l.n} {l.n === 1 ? "day" : "days"}</em></li>)}</ol>}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+export function Rules({ sound, onSound, onClose }: { sound: boolean; onSound: (v: boolean) => void; onClose: () => void }) {
+  return (
+    <Sheet title="One kick a day" onClose={onClose}>
+      <ul className="rules">
+        <li>Make it and tomorrow&apos;s kick is a yard longer. You start at {START}.</li>
+        <li>Miss a kick, or miss a day, and you&apos;re back to {START}.</li>
+        <li>Swipe up toward the posts. Faster goes farther, and a curved swipe bends the ball.</li>
+        <li>Wind pushes the ball, so aim into it. Everyone gets the same weather each day.</li>
+      </ul>
+      <div className="row"><button className="main" onClick={onClose}>Got it</button><button aria-pressed={sound} onClick={() => onSound(!sound)}>Sound {sound ? "on" : "off"}</button></div>
+    </Sheet>
+  );
+}
