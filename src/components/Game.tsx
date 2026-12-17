@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { BURSTS } from "@/game/fireworks";
 import { Stage } from "@/game/stage";
 import { setSound, sfx, wakeAudio } from "@/game/audio";
 import { type Prefs, type Session, finishRun, loadPrefs, open, record, savePrefs } from "@/game/save";
@@ -141,6 +142,7 @@ export default function Game() {
         })
       : null;
     s.kick(f, {
+      fireworks() { sfx.fireworks(BURSTS); },
       doink() { sfx.doink(); navigator.vibrate?.(40); },
       crossed(x) {
         setCall(x.made ? "It's good!" : x.reason === "blocked" ? "Blocked" : x.reason === "short" ? "Short" : `Wide ${x.reason}`);

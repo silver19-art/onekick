@@ -59,6 +59,19 @@ export const sfx = {
   },
   block() { tone(120, 40, 0.2, 0.9); swell(0.17, 0.12, 1.5, 380); },
   doink() { tone(1240, 1180, 0.9, 0.35); tone(2790, 2700, 0.5, 0.16); tone(410, 395, 0.6, 0.25, "triangle"); },
+  /** One muffled boom and a crackle for each shell. */
+  fireworks(times: number[]) {
+    if (!ac || !on) return;
+    for (const at of times) {
+      tone(88, 34, 0.5, 0.42, "sine", at);
+      const t = ac.currentTime + at, n = noise(ac, 0.7), f = ac.createBiquadFilter(), g = ac.createGain();
+      f.type = "lowpass"; f.frequency.setValueAtTime(2600, t); f.frequency.exponentialRampToValueAtTime(260, t + 0.5);
+      g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.26, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+      n.connect(f).connect(g).connect(ac.destination);
+      n.start(t);
+      for (let i = 0; i < 7; i++) tone(2200 + Math.random() * 2600, 1400, 0.018, 0.035, "square", at + 0.28 + Math.random() * 0.5);
+    }
+  },
   good() { swell(0.4, 0.18, 2.6, 1100); [523, 659, 784].forEach((f, i) => tone(f, f, 0.5, 0.09, "square", 0.1 + i * 0.11)); },
   miss() { swell(0.17, 0.12, 1.5, 380); tone(220, 130, 0.7, 0.12, "triangle", 0.05); },
 };

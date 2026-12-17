@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { type Conditions, type Scenario, rng, windSpeed } from "@/lib/rules";
+import { Fireworks } from "./fireworks";
 import type { Kit } from "./player";
 import { Refs } from "./refs";
 import { LOOKS, NET, buildStadium, onGrass, pad, tex, type Built, type Look } from "./stadium";
@@ -11,7 +12,7 @@ const TRAIL: Record<string, string> = { leather: "#ffffff", white: "#cfe0ff", go
 const HOLD = 0.95;
 const ease = (t: number) => t * t * (3 - 2 * t);
 
-export type StageEvents = { doink(): void; crossed(f: Flight): void; done(f: Flight): void };
+export type StageEvents = { doink(): void; fireworks(): void; crossed(f: Flight): void; done(f: Flight): void };
 
 export class Stage {
   private gl: THREE.WebGLRenderer;
@@ -24,7 +25,7 @@ export class Stage {
   private ribbons: THREE.Mesh[] = [];
   private weather: { pts: THREE.Points; kind: "rain" | "snow" } | null = null;
   private trail: THREE.Sprite[] = [];
-  private confetti: { mesh: THREE.InstancedMesh; p: Float32Array; v: Float32Array; born: number } | null = null;
+  private show: Fireworks | null = null;
   private jump = { value: 0 };
   private clock = { value: 0 };
   private yards = 20;
@@ -169,7 +170,7 @@ export class Stage {
     this.mood = "wait";
     this.setWeather();
     this.trail.forEach((s) => (s.material.opacity = 0));
-    if (this.confetti) this.confetti.mesh.visible = false;
+    this.show!.stop();
     this.carry(0);
     this.home();
   }
@@ -277,7 +278,7 @@ export class Stage {
         const p = ease(Math.min(1, fl.t / Math.max(0.6, f.crossAt > 0 ? f.crossAt : 2.2)));
         const z1 = Math.min(5.4, goal + 17);
         this.cam.position.set(THREE.MathUtils.clamp(x * 0.25, -0.7, 0.7) * p, 2.35 + 1.5 * p, 5.4 + (z1 - 5.4) * p);
-        const tilt = THREE.MathUtils.degToRad(-5.5 + 10 * p);
+        const tilt = THREE.MathUtils.degToRad(-5.5 + 10 * p + (this.mood === "joy" ? 4 : 0));
         this.cam.rotation.x += (tilt - this.cam.rotation.x) * Math.min(1, dt * 5);
       }
       const step = Math.floor(fl.t * 45) % this.trail.length;
@@ -289,10 +290,10 @@ export class Stage {
       }
       const once = (k: string, when: number, go: () => void) => { if (when > 0 && fl.t >= when && !said.has(k)) { said.add(k); go(); } };
       once("doink", f.doinkAt, ev.doink);
-      once("cross", f.crossAt, () => { this.refs?.call(f.made ? "good" : "no"); this.mood = f.made ? "joy" : "groan"; this.paintCall(f.made ? "It's good!" : f.reason === "short" ? "Short" : `Wide ${f.reason}`, `${this.yards} yards`, f.made); if (f.made) { this.cheer = 3; this.squad?.celebrate(); this.jump.value = 1; if (!this.calm) this.pop(); } ev.crossed(f); });
+      once("cross", f.crossAt, () => { this.refs?.call(f.made ? "good" : "no"); this.mood = f.made ? "joy" : "groan"; this.paintCall(f.made ? "It's good!" : f.reason === "short" ? "Short" : `Wide ${f.reason}`, `${this.yards} yards`, f.made); if (f.made) { this.cheer = 3; this.squad?.celebrate(); this.jump.value = 1; if (!this.calm) { this.show?.fire(this.h / 844 * this.gl.getPixelRatio() * (54 / this.cam.fov)); ev.fireworks(); } } ev.crossed(f); });
       if (f.crossAt < 0) once("down", n / 60, () => { this.refs?.call("no"); this.mood = "groan"; this.paintCall(f.reason === "blocked" ? "Blocked" : "Short", `${this.yards} yards`, false); ev.crossed(f); });
-      // Long enough to see the officials make the call.
-      once("done", (f.crossAt > 0 ? f.crossAt : n / 60) + 2.1, () => ev.done(f));
+      // Long enough to see the officials make the call, and the fireworks on a make.
+      once("done", (f.crossAt > 0 ? f.crossAt : n / 60) + (f.made && !this.calm ? 2.9 : 2.1), () => ev.done(f));
     }
     for (const s of this.trail) s.material.opacity = Math.max(0, s.material.opacity - dt * 0.9);
 
@@ -323,17 +324,7 @@ export class Stage {
       }
       p.needsUpdate = true;
     }
-    if (this.confetti?.mesh.visible) {
-      const c = this.confetti, m = new THREE.Matrix4(), e = new THREE.Euler(), qn = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), v = new THREE.Vector3();
-      for (let i = 0; i < c.mesh.count; i++) {
-        const j = i * 3;
-        c.v[j + 1] -= 7 * dt;
-        for (let k = 0; k < 3; k++) { c.v[j + k] *= 1 - 1.4 * dt; c.p[j + k] += c.v[j + k] * dt; }
-        qn.setFromEuler(e.set(t * 5 + i, t * 3 + i, 0));
-        c.mesh.setMatrixAt(i, m.compose(v.set(c.p[j], Math.max(0.05, c.p[j + 1]), c.p[j + 2]), qn, one));
-      }
-      c.mesh.instanceMatrix.needsUpdate = true;
-    }
+    this.show?.step(dt);
     this.gl.render(this.scene, this.cam);
   }
 
@@ -349,25 +340,6 @@ export class Stage {
     this.onPulse(this.calm ? 0 : size * b);
     this.wave.value.set(this.beatAt * (hold || this.cheer > 0 ? 34 : 26), size * (1 - this.beatAt * 0.3));
     if (this.cheer === 0) this.jump.value = !this.calm && waiting ? b * (hold ? 0.3 : 0.16) : 0;
-  }
-
-  private pop() {
-    const n = 260, r = Math.random;
-    if (!this.confetti) {
-      const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.16, 0.26), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), n);
-      mesh.frustumCulled = false;
-      const cols = ["#ffce2b", "#ffffff", "#e4572e", "#4f74ff", "#3ecf7a"].map((c) => new THREE.Color(c));
-      for (let i = 0; i < n; i++) mesh.setColorAt(i, cols[i % cols.length]);
-      this.confetti = { mesh, p: new Float32Array(n * 3), v: new Float32Array(n * 3), born: 0 };
-      this.scene.add(mesh);
-    }
-    const c = this.confetti, z = -this.yards * YARD;
-    for (let i = 0; i < n; i++) {
-      const side = i % 2 ? 1 : -1;
-      c.p.set([side * (HALF + 0.1) * Math.cos(this.venue.rotation.y), BAR + 1, z - side * HALF * Math.sin(this.venue.rotation.y)], i * 3);
-      c.v.set([side * (r() * 6 - 4.5), 5 + r() * 9, 1 + r() * 7], i * 3);
-    }
-    c.mesh.visible = true;
   }
 
   private setWeather() {
@@ -455,6 +427,8 @@ export class Stage {
     this.built.flashes.visible = !this.calm;
     v.add(this.built.root);
     this.key.color.set(k.light);
+    this.show = new Fireworks(k.team);
+    v.add(this.show.points);
     this.refs = new Refs();
     v.add(this.refs.root);
 
