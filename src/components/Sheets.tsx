@@ -113,7 +113,7 @@ function Remind() {
   return (
     <p className="next">Daily reminder:
       <a className="link" href={`https://calendar.google.com/calendar/render?${q}`} target="_blank" rel="noreferrer" aria-label="Add to Google Calendar">Google</a>
-      {!preview && <a className="link" href="/api/remind" aria-label="Add to Apple Calendar">Apple</a>}
+      {!preview && <a className="link" href={process.env.NEXT_PUBLIC_API ? "/onekick.ics" : "/api/remind"} aria-label="Add to Apple Calendar">Apple</a>}
     </p>
   );
 }

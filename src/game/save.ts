@@ -5,7 +5,9 @@ import { conditionsFor, dayKey, distanceFor, liveStreak } from "@/lib/rules";
 export type Session = { mode: "online" | "device"; day: number; player: Player; kick: Kick | null; stats: Stats | null };
 export type Prefs = { ball: string; stadium: string; sound: boolean; seen: boolean; shake: boolean; foot: "right" | "left"; v?: number };
 
-const ME = "onekick:me", PENDING = "onekick:pending", PREFS = "onekick:prefs";
+/** Set only in the bundle for the public address, whose server lives elsewhere. */
+const API = process.env.NEXT_PUBLIC_API ?? "";
+const ME = "onekick:me", ID = "onekick:id", PENDING = "onekick:pending", PREFS = "onekick:prefs";
 const get = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
 const put = (k: string, v: unknown) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
@@ -18,8 +20,16 @@ export function loadPrefs(): Prefs {
 }
 export const savePrefs = (p: Prefs) => put(PREFS, p);
 
+let mine: string | null = null;
+function myId() {
+  mine ??= get<string>(ID);
+  if (!mine) put(ID, (mine = crypto.randomUUID()));
+  return mine;
+}
+
 async function call<T>(url: string, body?: unknown, wait = 7000): Promise<{ ok: boolean; status: number; data: T }> {
-  const r = await fetch(url, { ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), keepalive: true } : {}), signal: AbortSignal.timeout(wait) });
+  const headers: Record<string, string> = { ...(body ? { "content-type": "application/json" } : {}), ...(API ? { "x-onekick-id": myId() } : {}) };
+  const r = await fetch(API + url, { headers, ...(body ? { method: "POST", body: JSON.stringify(body), keepalive: true } : {}), signal: AbortSignal.timeout(wait) });
   return { ok: r.ok, status: r.status, data: await r.json() };
 }
 
