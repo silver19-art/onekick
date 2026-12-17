@@ -5,6 +5,7 @@ import type { Kit } from "./player";
 import { Refs } from "./refs";
 import { LOOKS, NET, buildStadium, onGrass, pad, tex, type Built, type Look } from "./stadium";
 import { Squad } from "./squad";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { BAR, CATCH, HALF, HOLD, RUSH, TOP, YARD, type Flight } from "@/lib/physics";
 
 const TRAIL: Record<string, string> = { leather: "#ffffff", white: "#cfe0ff", gold: "#ffcf3f", ice: "#7fe3ff", fire: "#ff6a1f", galaxy: "#b884ff" };
@@ -65,12 +66,17 @@ export class Stage {
   private sides = "";
   private glow = dot();
   auto = true;
+  /** Soft studio reflections, used only on the players so helmets shine. */
+  private env: THREE.Texture;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
     this.gl.toneMapping = THREE.ACESFilmicToneMapping;
     this.gl.toneMappingExposure = 1.2;
     this.gl.shadowMap.enabled = true;
+    const pm = new THREE.PMREMGenerator(this.gl);
+    this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    pm.dispose();
     this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.key.position.set(-10, 17, 8);
     this.key.target.position.set(0, 0, -3.5);
@@ -148,7 +154,7 @@ export class Stage {
       const base = LOOKS[o.stadium] ?? LOOKS.primetime;
       const look: Look = o.team ? { ...base, zone: o.team.color, team: [o.team.color, o.team.trim] } : base;
       const cream = "#f2eadb", night = o.stadium === "moon" ? "#b24d1f" : "#222a5e", white = "#eceeee";
-      const home: Kit = { jersey: look.zone, trim: cream, pants: cream, helmet: look.zone, stripe: o.team?.trim ?? cream, sock: look.zone };
+      const home: Kit = { jersey: look.zone, trim: cream, pants: "#e8e0d2", helmet: look.zone, stripe: o.team?.trim ?? cream, sock: look.zone };
       // Visitors wear road whites in a career, so any two teams can be told apart.
       const away: Kit = o.foe ? { jersey: white, trim: o.foe.color, pants: o.foe.color, helmet: o.foe.color, stripe: o.foe.trim, sock: white } : { jersey: night, trim: "#f5c21b", pants: "#b9bfd0", helmet: night, stripe: "#f5c21b", sock: night };
       this.look = look;
@@ -156,6 +162,10 @@ export class Stage {
       this.sides = sides;
       if (this.squad) { this.scene.remove(this.squad.root); free(this.squad.root); }
       this.squad = new Squad(home, away, this.glow);
+      this.squad.root.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m?.userData?.env) { m.envMap = this.env; m.envMapIntensity = m.userData.env; }
+      });
       this.scene.add(this.squad.root);
     }
     this.side = o.foot === "right" ? 1 : -1;
@@ -230,10 +240,10 @@ export class Stage {
     this.flight = { f, t: 0, ev, said: new Set() };
   }
 
-  private place(x: number, y: number, z: number, spin: number) {
+  private place(x: number, y: number, z: number, spin: number, yaw = 0, tip = 0) {
     const far = Math.max(0, -z);
     this.ball.position.set(x, y + 0.28, z);
-    this.ball.rotation.set(-0.12 - spin, Math.PI, 0);
+    this.ball.rotation.set(-0.12 - spin, Math.PI + yaw, tip);
     this.ball.scale.setScalar(2.1 + far * 0.035);
     this.shadow.position.set(x, 0.035, z);
     const s = 0.9 + y * 0.08 + far * 0.015;
@@ -284,7 +294,12 @@ export class Stage {
           x = w.x; y = w.y; z = w.z;
         }
       }
-      this.place(x, y, z, this.caught ? this.caught.t * 15 + (fl.t - this.caught.t) * 2 : fl.t * 15);
+      // Makes turn end over end cleanly. Misses wobble off their axis, and a blocked ball tumbles every which way as it bounces.
+      const bad = f.reason === "blocked" ? 2 : f.made ? 0 : 1, t = fl.t;
+      const roll = bad === 2 ? t * 31 * Math.exp(-t * 0.9) : this.caught ? this.caught.t * 15 + (t - this.caught.t) * 2 : t * (bad ? 17 : 15);
+      const yaw = bad === 2 ? Math.sin(t * 11) * 1.4 + t * 6 : bad ? Math.sin(t * 8.5) * Math.min(1, t * 1.5) * 0.45 : 0;
+      const tip = bad === 2 ? t * 9 * Math.exp(-t * 0.6) : bad ? Math.cos(t * 6.3) * Math.min(1, t * 1.5) * 0.3 : 0;
+      this.place(x, y, z, roll, yaw, tip);
       // Chase from behind, always keeping the posts in frame.
       if (!this.calm && f.reason !== "blocked") {
         const goal = -this.yards * YARD;

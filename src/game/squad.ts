@@ -30,7 +30,7 @@ type Man = {
   arms: [THREE.Object3D, THREE.Object3D]; elbows: [THREE.Object3D, THREE.Object3D];
   legs: [THREE.Object3D, THREE.Object3D]; knees: [THREE.Object3D, THREE.Object3D];
 };
-type Team = Record<"hips" | "torso" | "neck" | "sleeve" | "arm" | "hand" | "thigh" | "shin" | "shell" | "cage", THREE.InstancedMesh>;
+type Team = Record<"hips" | "torso" | "neck" | "sleeve" | "arm" | "hand" | "glove" | "thigh" | "shin" | "shell" | "cage", THREE.InstancedMesh>;
 
 const LOS = -6.4;
 const SKIN = ["#e8b48c", "#c58a5c", "#93603c", "#6a4228", "#a8714a"];
@@ -72,8 +72,9 @@ export class Squad {
   private team(kit: Kit, spots: [Role, number, number][], nums: number[], ours: boolean) {
     const p = parts(kit), n = spots.length;
     const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72 });
-    const gloss = new THREE.MeshPhongMaterial({ map: helmetPaint(kit), shininess: 95, specular: "#8f97ad" });
-    const steel = new THREE.MeshStandardMaterial({ color: "#dfe4ef", roughness: 0.4 });
+    const gloss = new THREE.MeshPhysicalMaterial({ map: helmetPaint(kit), roughness: 0.32, clearcoat: 1, clearcoatRoughness: 0.08 });
+    const steel = new THREE.MeshStandardMaterial({ color: "#e6e9f0", roughness: 0.3, metalness: 0.35 });
+    cloth.userData.env = 0.12; gloss.userData.env = 1.1; steel.userData.env = 0.8;
     const make = (g: THREE.BufferGeometry, m: THREE.Material, each: number) => {
       const i = new THREE.InstancedMesh(g, m, n * each);
       i.frustumCulled = false;
@@ -83,7 +84,7 @@ export class Squad {
     };
     const team: Team = {
       hips: make(p.hips, cloth, 1), torso: make(p.torso, cloth, 1), neck: make(p.neck, cloth, 1), shell: make(p.shell, gloss, 1), cage: make(p.cage, steel, 1),
-      sleeve: make(p.sleeve, cloth, 2), arm: make(p.arm, cloth, 2), hand: make(p.hand, cloth, 2), thigh: make(p.thigh, cloth, 2), shin: make(p.shin, cloth, 2),
+      sleeve: make(p.sleeve, cloth, 2), arm: make(p.arm, cloth, 2), hand: make(p.hand, cloth, 2), glove: make(p.glove, cloth, 2), thigh: make(p.thigh, cloth, 2), shin: make(p.shin, cloth, 2),
     };
     const sheet = new THREE.MeshLambertMaterial({ map: numberSheet(nums, kit.trim, kit.stripe === kit.trim ? kit.helmet : kit.stripe), transparent: true, polygonOffset: true, polygonOffsetFactor: -2 });
     const r = rng(ours ? 77 : 41), o = () => new THREE.Object3D();
@@ -98,7 +99,7 @@ export class Squad {
       torso.add(head);
       head.position.set(0, SPINE + 0.2, 0.025);
       ([1, -1] as const).forEach((s, i) => {
-        arms[i].position.set(s * 0.275, 0.475, 0);
+        arms[i].position.set(s * 0.285, 0.49, 0);
         elbows[i].position.y = -UPPER;
         arms[i].add(elbows[i]);
         torso.add(arms[i]);
@@ -110,7 +111,7 @@ export class Squad {
       for (const side of [1, -1] as const) torso.add(new THREE.Mesh(numberPatch(slot, Math.ceil(n / 5), side), sheet));
       const tone = new THREE.Color(SKIN[Math.floor(r() * SKIN.length)]), white = new THREE.Color("#fff");
       team.neck.setColorAt(slot, tone);
-      for (let i = 0; i < 2; i++) { team.arm.setColorAt(slot * 2 + i, tone); team.hand.setColorAt(slot * 2 + i, role === "hold" ? tone : white.clone().lerp(tone, 0.35)); }
+      for (let i = 0; i < 2; i++) { team.arm.setColorAt(slot * 2 + i, tone); team.hand.setColorAt(slot * 2 + i, tone); team.glove.setColorAt(slot * 2 + i, role === "hold" ? tone : white); }
       this.root.add(root);
       this.men.push({ role, x, z, lag: r(), slot, team, pose: { ...READY }, root, hips, torso, head, arms, elbows, legs, knees });
     });
@@ -191,6 +192,7 @@ export class Squad {
         T.sleeve.setMatrixAt(j, m.arms[s].matrixWorld);
         T.arm.setMatrixAt(j, m.arms[s].matrixWorld);
         T.hand.setMatrixAt(j, m.elbows[s].matrixWorld);
+        T.glove.setMatrixAt(j, m.elbows[s].matrixWorld);
         T.thigh.setMatrixAt(j, m.legs[s].matrixWorld);
         T.shin.setMatrixAt(j, m.knees[s].matrixWorld);
       }
