@@ -8,14 +8,15 @@
   --grass: #1f8747;
 }
 * { box-sizing: border-box; min-width: 0; }
-html, body { margin: 0; height: 100%; background: var(--night); color: var(--chalk); overflow: hidden; overscroll-behavior: none; }
+html, body { margin: 0; height: 100%; min-height: 100lvh; background: var(--night); color: var(--chalk); overflow: hidden; overscroll-behavior: none; }
 body { font: 500 16px/1.45 "Archivo Variable", Archivo, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
 button, input { font: inherit; color: inherit; }
 h1, h2, p, dl, dd, ul, ol, fieldset { margin: 0; padding: 0; border: 0; }
 :focus-visible { outline: 3px solid var(--post); outline-offset: 2px; }
 .sheet :focus-visible { outline-color: var(--ink); }
 
-.game { position: fixed; inset: 0; user-select: none; -webkit-user-select: none; }
+/* 100lvh reaches under Safari's floating toolbar, so no blank strip shows there; the buttons stay above it. */
+.game { position: fixed; inset: 0 0 auto; height: 100lvh; --bar: max(0px, 100lvh - 100dvh); user-select: none; -webkit-user-select: none; }
 .game canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 .game::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(120% 85% at 50% 45%, transparent 55%, rgb(3 6 16 / .5)); }
 .meter { position: absolute; z-index: 1; top: calc(50px + env(safe-area-inset-top)); right: 12px; width: 132px; padding: 6px 10px 9px; border-radius: 10px; background: rgb(24 32 90 / .78); pointer-events: none; }
@@ -37,22 +38,22 @@ header { position: absolute; inset: 0 0 auto; display: flex; justify-content: sp
 header.quiet h1, header.quiet nav { opacity: 0; }
 header.quiet nav button { pointer-events: none; }
 header h1, header nav { transition: opacity .25s; }
-.brand { flex: none; }
+.brand { flex: 1 1 0; }
 header button { pointer-events: auto; }
 .brand h1 { font: 400 25px/1.1 Graduate, serif; white-space: nowrap; }
 .wind { display: flex; gap: 9px; align-items: center; width: fit-content; margin: 8px 0 0 -6px; padding: 6px 12px 6px 8px; border-radius: 10px; background: rgb(24 32 90 / .78); font-size: 14px; line-height: 1.3; white-space: nowrap; }
 .wind svg { color: var(--post); flex: none; }
 .wind b { font-weight: 800; }
-nav { display: flex; gap: 2px; margin-right: -8px; }
-nav button { background: none; border: 0; min-height: 44px; padding: 0 8px; margin-top: -8px; font-size: 15px; font-weight: 650; cursor: pointer; text-shadow: 0 1px 5px rgb(10 14 50 / .75); }
+nav { flex: none; display: flex; gap: 2px; margin-right: -8px; }
+nav button { flex: none; white-space: nowrap; background: none; border: 0; min-height: 44px; padding: 0 8px; margin-top: -8px; font-size: 15px; font-weight: 650; cursor: pointer; text-shadow: 0 1px 5px rgb(10 14 50 / .75); }
 
 .call { position: absolute; inset: 19% 12px auto; text-align: center; font: 400 clamp(44px, 13vw, 104px)/1 Graduate, serif; pointer-events: none; text-shadow: 0 4px 0 var(--ink), 0 8px 34px rgb(10 14 50 / .7); }
-.now { position: absolute; inset: auto 0 calc(12% + env(safe-area-inset-bottom)); text-align: center; font: 400 34px/1 Graduate, serif; pointer-events: none; text-shadow: 0 3px 0 var(--ink), 0 4px 18px rgb(10 14 50 / .8); }
+.now { position: absolute; inset: auto 0 calc(12% + var(--bar) + env(safe-area-inset-bottom)); text-align: center; font: 400 34px/1 Graduate, serif; pointer-events: none; text-shadow: 0 3px 0 var(--ink), 0 4px 18px rgb(10 14 50 / .8); }
 .wide { width: min(320px, 100%); margin-top: 6px; font-size: 18px; }
 .bench .wide { width: 100%; margin: 0 0 8px; }
 /* The stadium screen shows the call instead; screen readers still hear it. */
 .onboard { opacity: 0; }
-footer { position: absolute; inset: auto 0 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); pointer-events: none; text-align: center; }
+footer { position: absolute; inset: auto 0 var(--bar); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); pointer-events: none; text-align: center; }
 footer button, .bench { pointer-events: auto; }
 .hint { font-size: 18px; font-weight: 700; text-shadow: 0 1px 8px rgb(5 25 15 / .95); }
 .plain { background: none; border: 0; min-height: 44px; padding: 0 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; text-shadow: 0 1px 8px rgb(5 25 15 / .95); }
@@ -167,6 +168,13 @@ legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 .danger { min-height: 48px; border: 0; border-radius: 10px; background: var(--red); color: #fff; font-weight: 750; cursor: pointer; }
 .sheet .link { justify-self: center; }
 /* Moments */
+@media (max-width: 430px) { .brand h1 { font-size: 20px; } nav button { padding: 0 5px; font-size: 14px; } nav { margin-right: -6px; } }
+
+.moments.modes button { grid-template-columns: minmax(0, 1fr) auto; min-height: 64px; }
+.modes em { font-style: normal; font-weight: 800; padding: 8px 14px; border-radius: 9px; background: var(--post); }
+.modes [aria-current=true] { outline: 3px solid var(--ink); }
+.modes [aria-current=true] em { background: var(--ink); color: var(--chalk); }
+
 .moment { --team: var(--post); }
 .real { font-size: 14px; opacity: .9; margin-bottom: 8px !important; }
 .stars { display: inline-flex; gap: 1px; font-style: normal; white-space: nowrap; }

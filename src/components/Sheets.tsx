@@ -200,3 +200,25 @@ export function Rules({ shake, onShake, sound, onSound, onClose }: { shake: bool
     </Sheet>
   );
 }
+
+const MODES = [
+  { id: "daily", name: "Today's kick", what: "One kick a day. Your streak lives here." },
+  { id: "career", name: "Career", what: "College walk-on to the Hall of Fame." },
+  { id: "moments", name: "Famous moments", what: "Replay real kicks from history." },
+  { id: "endless", name: "Endless", what: "Random spots until you miss." },
+  { id: "practice", name: "Practice", what: "Any distance, nothing on the line." },
+] as const;
+export function Modes({ now, done, onPick, onClose }: { now: string; done: boolean; onPick: (m: (typeof MODES)[number]["id"]) => void; onClose: () => void }) {
+  return (
+    <Sheet title="Game modes" onClose={onClose}>
+      <ul className="moments modes">
+        {MODES.map((m) => (
+          <li key={m.id}><button onClick={() => onPick(m.id)} aria-current={now === m.id || (now === "moment" && m.id === "moments")}>
+            <span><b>{m.name}</b>{m.id === "daily" && done ? "Done for today. See your result." : m.what}</span>
+            <em>{now === m.id || (now === "moment" && m.id === "moments") ? "Playing" : "Play"}</em>
+          </button></li>
+        ))}
+      </ul>
+    </Sheet>
+  );
+}

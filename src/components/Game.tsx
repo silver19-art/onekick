@@ -9,11 +9,12 @@ import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spot
 import { count, legacy, nextKick, proYears, settle, teamOf, tune, type Career, type Outcome } from "@/lib/career";
 import { MOMENTS, sceneOf, starsFor, type Moment as Famous } from "@/lib/moments";
 import { MomentBar, Moments } from "./Moments";
+import { Modes } from "./Sheets";
 import { CareerBar, CareerSheet, StartCareer } from "./Career";
 import { Leaders, Locker, Over, Result, Rules, Wind } from "./Sheets";
 
 type Mode = "loading" | "failed" | "daily" | "practice" | "endless" | "career" | "moment";
-type Panel = null | "result" | "over" | "locker" | "leaders" | "rules" | "career" | "moments";
+type Panel = null | "result" | "over" | "locker" | "leaders" | "rules" | "career" | "moments" | "modes";
 
 export default function Game() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -281,6 +282,7 @@ export default function Game() {
           {ses && <Wind cond={cond} />}
         </div>
         <nav aria-label="Game">
+          <button onClick={() => setPanel("modes")} disabled={flying || !ses}>Modes</button>
           <button onClick={() => setPanel("leaders")} disabled={flying || !ses}>Leaders</button>
           <button onClick={() => setPanel("locker")} disabled={flying || !ses}>Locker</button>
           <button onClick={() => setPanel("rules")} disabled={flying}>Rules</button>
@@ -336,6 +338,7 @@ export default function Game() {
       {panel === "over" && ended && ses && <Over {...ended} best={Math.max(ses.player.endless, ended.made)} ses={ses} onName={(name) => setSes({ ...ses, player: { ...ses.player, name } })} onAgain={endless} onBack={() => { setPanel(null); setTip(""); setMode("daily"); }} />}
       {panel === "career" && !career && <StartCareer onClose={() => setPanel(null)} onStart={(c) => { saveCareer(c); setCareer(c); setLast(null); setMode("career"); setPanel(null); }} />}
       {panel === "career" && career && <CareerSheet c={career} set={keepCareer} onPlay={() => { setLast(null); setPanel(null); }} onClose={() => setPanel(null)} onNew={() => { saveCareer(null); setCareer(null); setMode("daily"); }} />}
+      {panel === "modes" && ses && <Modes now={mode} done={done} onPick={(m) => { setPanel(null); if (m === "daily") back(); else if (m === "practice") practice(); else if (m === "endless") endless(); else if (m === "career") toCareer(); else openMoments(); }} onClose={() => setPanel(null)} />}
       {panel === "moments" && <Moments list={MOMENTS} stars={stars} onPick={pickMoment} onClose={() => setPanel(null)} />}
       {panel === "locker" && prefs && ses && <Locker prefs={prefs} best={ses.player.best} change={change} onClose={() => setPanel(null)} />}
       {panel === "leaders" && ses && <Leaders online={ses.mode === "online"} onClose={() => setPanel(null)} />}
