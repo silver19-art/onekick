@@ -3,6 +3,10 @@ import { PUBLIC_SITE } from "@/lib/site";
 /** Recorded-style clips, made with ElevenLabs (credited in the rules). They live on the public site, in /sfx. */
 const CLIPS = ["crowd", "roar", "cheer", "groan", "kick", "doink", "whistle", "chant", "drums", "firework", "pads"] as const;
 type Clip = (typeof CLIPS)[number];
+/** Measured from the files: seconds of lead-in to skip, and the gain that brings each to a common loudness. */
+const FIT: Record<Clip, [skip: number, gain: number]> = {
+  crowd: [0, 4.5], roar: [0, 1], cheer: [0.3, 2.8], groan: [0.2, 3], kick: [0.42, 1.4], doink: [0.16, 1], whistle: [0.04, 1], chant: [0, 1], drums: [0.9, 5], firework: [0, 4], pads: [1.24, 6],
+};
 const BASE = `${process.env.NEXT_PUBLIC_SFX ?? PUBLIC_SITE}/sfx/`;
 
 const raw: Partial<Record<Clip, ArrayBuffer>> = {};
@@ -44,7 +48,9 @@ function bed(c: "crowd" | "roar") {
   const s = ac.createBufferSource();
   s.buffer = seamless(ac, ready[c]!, 0.8);
   s.loop = true;
-  s.connect(g);
+  const fit = ac.createGain();
+  fit.gain.value = FIT[c][1];
+  s.connect(fit).connect(g);
   s.start(0, Math.random() * s.buffer.duration);
 }
 /** Call from a tap or swipe. */
@@ -75,9 +81,9 @@ function play(c: Clip, vol: number, { delay = 0, rate = 1 } = {}) {
   const b = ready[c];
   if (!ac || !out || !on || !b || ac.state !== "running") return null;
   const src = ac.createBufferSource(), gain = ac.createGain();
-  src.buffer = b; src.playbackRate.value = rate; gain.gain.value = vol;
+  src.buffer = b; src.playbackRate.value = rate; gain.gain.value = vol * FIT[c][1];
   src.connect(gain).connect(out);
-  src.start(ac.currentTime + delay);
+  src.start(ac.currentTime + delay, FIT[c][0]);
   return { src, gain };
 }
 const vary = (by: number) => 1 + (Math.random() - 0.5) * by;
@@ -85,8 +91,8 @@ const vary = (by: number) => 1 + (Math.random() - 0.5) * by;
 /** Follows the crowd meter, 0 to 1. */
 export function setRoar(level: number) {
   if (!ac || !low || !high) return;
-  low.gain.setTargetAtTime(0.5 - level * 0.15, ac.currentTime, 0.2);
-  high.gain.setTargetAtTime(Math.max(0, level - 0.4) ** 1.4 * 0.95, ac.currentTime, 0.12);
+  low.gain.setTargetAtTime(1.1 - level * 0.3, ac.currentTime, 0.2);
+  high.gain.setTargetAtTime(Math.max(0, level - 0.4) ** 1.3 * 1.1, ac.currentTime, 0.12);
 }
 /** Between kicks the drumline and the crowd take turns. Both stop for the snap. */
 export function ambience(go: boolean) {
@@ -107,7 +113,7 @@ export const sfx = {
   kick() { play("kick", 1, { rate: vary(0.06) }); },
   block() { play("pads", 0.95, { rate: 0.9 }); },
   doink() { play("doink", 0.85, { rate: vary(0.05) }); },
-  whistle() { play("whistle", 0.3, { delay: 0.15 }); },
+  whistle() { play("whistle", 0.4, { delay: 0.15 }); },
   fireworks(times: number[]) { for (const at of times) play("firework", 0.4 + Math.random() * 0.15, { delay: at, rate: vary(0.3) }); },
   good() { play("cheer", 0.95); },
   miss() { play("groan", 0.8); },
