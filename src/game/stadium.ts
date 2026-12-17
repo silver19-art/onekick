@@ -206,10 +206,10 @@ function logo(g: CanvasRenderingContext2D, x: number, y: number, s: number, colo
   g.restore();
 }
 
-export const NET = { z: -8.6, w: 14.5, low: 2.6, high: 12.8 };
+export const NET = { z: -8.6, w: 16, low: 2.6, high: 17 };
 /** The kicking net behind the posts, with our mark where a sponsor would go. It bulges where the ball hits. */
 function net(v: THREE.Group, zone: string, dark: THREE.Material, hit: THREE.IUniform<THREE.Vector3>, time: { value: number }) {
-  const h = NET.high - NET.low, W = 1450, H = Math.round(h * 100), [c, g] = pad(W, H);
+  const h = NET.high - NET.low, W = NET.w * 100, H = Math.round(h * 100), [c, g] = pad(W, H);
   g.strokeStyle = "rgba(235,238,245,.5)"; g.lineWidth = 1.6;
   for (let x = 0; x <= W; x += 14.5) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); }
   for (let y = 0; y <= H; y += 14.5) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
@@ -237,14 +237,15 @@ function net(v: THREE.Group, zone: string, dark: THREE.Material, hit: THREE.IUni
   for (const s of [-1, 1]) { const p = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.13, NET.high + 0.4, 10), dark); p.position.set(s * (NET.w / 2 + 0.12), (NET.high + 0.4) / 2, NET.z); v.add(p); }
 }
 
-export type Built = { hit: THREE.IUniform<THREE.Vector3>; root: THREE.Group; board: { g: CanvasRenderingContext2D; map: THREE.CanvasTexture } | null; ribbon: THREE.Texture | null; flashes: THREE.Points; sheets: THREE.WebGLRenderTarget[] };
+export type Built = { pulse: (amount: number) => void; hit: THREE.IUniform<THREE.Vector3>; root: THREE.Group; board: { g: CanvasRenderingContext2D; map: THREE.CanvasTexture } | null; ribbon: THREE.Texture | null; flashes: THREE.Points; sheets: THREE.WebGLRenderTarget[] };
 
 export function buildStadium(gl: THREE.WebGLRenderer, k: Look, kits: { home: Kit; away: Kit }, glow: THREE.Texture, mood: Mood): Built {
   const v = new THREE.Group(), r = rng(42), o = new THREE.Object3D();
   const add = (g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(g, m); b.position.set(x, y, z); v.add(b); return b; };
   const concrete = new THREE.MeshLambertMaterial({ color: shade(k.concrete, 0.62), side: THREE.DoubleSide });
   const dark = new THREE.MeshLambertMaterial({ color: "#23262d" });
-  const halo = (x: number, y: number, z: number, size: number, op: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: k.light, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); s.position.set(x, y, z); s.scale.setScalar(size); v.add(s); };
+  const halos: [THREE.SpriteMaterial, number][] = [];
+  const halo = (x: number, y: number, z: number, size: number, op: number) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: k.light, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); s.position.set(x, y, z); s.scale.setScalar(size); halos.push([s.material, op]); v.add(s); };
 
   /* Sky */
   const col = (c: string) => new THREE.Color(c);
@@ -340,10 +341,16 @@ export function buildStadium(gl: THREE.WebGLRenderer, k: Look, kits: { home: Kit
   };
   const wall = new THREE.MeshLambertMaterial({ map: wallTex(k), side: THREE.DoubleSide });
   v.add(new THREE.Mesh(sweep(path, [[0, 0], [0, 1.25]], (s, _, t) => [-s / 14, t]), wall));
+  // LED strips that beat with the crowd: along the field wall and around each deck
+  const led = new THREE.MeshBasicMaterial({ color: "#fff", side: THREE.DoubleSide, fog: false }), ledDim = new THREE.Color(k.zone).lerp(new THREE.Color("#ffffff"), 0.12).multiplyScalar(0.3), ledHot = new THREE.Color(k.zone).lerp(new THREE.Color("#fff3d0"), 0.55).multiplyScalar(3.4);
+  const strip = (run: P[], d: number, y: number, h: number) => v.add(new THREE.Mesh(sweep(run, [[d - 0.03, y], [d - 0.03, y + h]], (s, _, t) => [s, t]), led));
+  strip(path, 0, 1.12, 0.3);
   const y0 = 1.25, topD = k.lower * DEEP, topY = y0 + k.lower * RISE;
   deck(centre, k.end, 0, y0, RISE, 0.95);
   deck(right, k.lower, 0, y0, RISE, 0.9);
   deck(left, k.lower, 0, y0, RISE, 0.9);
+  if (k.end) strip(centre, k.end * DEEP, y0 + k.end * RISE + 0.85, 0.35);
+  for (const run of [right, left]) strip(run, topD, y0 + k.lower * RISE + 0.85, 0.35);
   let ribbon: THREE.Texture | null = null;
   const upD = topD - 4.2, upY = topY + 5.4;
   if (k.upper) {
@@ -427,7 +434,12 @@ export function buildStadium(gl: THREE.WebGLRenderer, k: Look, kits: { home: Kit
   }));
   flashes.frustumCulled = false;
   v.add(flashes);
-  return { hit, root: v, board, ribbon, flashes, sheets: [crowd.rt, bench.rt] };
+  const pulse = (a: number) => {
+    led.color.copy(ledDim).lerp(ledHot, a);
+    for (const [m, op] of halos) m.opacity = op * (0.8 + a * 1.1);
+  };
+  pulse(0);
+  return { pulse, hit, root: v, board, ribbon, flashes, sheets: [crowd.rt, bench.rt] };
 }
 
 /** A painted horizon on a big cylinder, plus the Earth when you kick from the moon. */

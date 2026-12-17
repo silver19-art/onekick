@@ -52,7 +52,11 @@ function swell(peak: number, rise: number, fall: number, freq: number) {
 export const sfx = {
   kick() { tone(170, 45, 0.16, 0.9); tone(900, 200, 0.04, 0.25, "triangle"); swell(0.06, 1.2, 1.4, 700); },
   snap() { tone(320, 120, 0.07, 0.3, "triangle"); },
-  beat(hard: boolean) { const v = hard ? 0.55 : 0.28; tone(66, 42, 0.16, v); tone(58, 38, 0.15, v * 0.6, "sine", 0.17); },
+  /** Low thump plus a higher knock, because phone speakers can't play the low part. */
+  beat(hard: boolean) {
+    const v = hard ? 0.6 : 0.36;
+    for (const [at, k] of [[0, 1], [0.17, 0.6]]) { tone(68, 42, 0.17, v * k, "sine", at); tone(190, 95, 0.09, v * k * 0.5, "triangle", at); }
+  },
   block() { tone(120, 40, 0.2, 0.9); swell(0.17, 0.12, 1.5, 380); },
   doink() { tone(1240, 1180, 0.9, 0.35); tone(2790, 2700, 0.5, 0.16); tone(410, 395, 0.6, 0.25, "triangle"); },
   good() { swell(0.4, 0.18, 2.6, 1100); [523, 659, 784].forEach((f, i) => tone(f, f, 0.5, 0.09, "square", 0.1 + i * 0.11)); },

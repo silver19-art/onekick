@@ -149,7 +149,7 @@ function shoot(gl: THREE.WebGLRenderer, rows: number, cw: number, ch: number, vi
 }
 
 export type Spot = { x: number; y: number; z: number; turn: number; light: number };
-export type Mood = { hype: { value: number }; jump: { value: number }; time: { value: number } };
+export type Mood = { hype: { value: number }; jump: { value: number }; time: { value: number }; wave: { value: THREE.Vector2 } };
 
 function cutouts(rt: THREE.WebGLRenderTarget, rows: number, view: { w: number; h: number; low: number }, spots: Spot[], cell: (i: number) => number, mood: Mood | null) {
   const g = new THREE.PlaneGeometry(view.w, view.h).translate(0, view.h / 2, 0);
@@ -172,8 +172,8 @@ function cutouts(rt: THREE.WebGLRenderTarget, rows: number, view: { w: number; h
   // Two sheets share this code with different numbers baked in, so they need separate shaders.
   mat.customProgramCacheKey = () => `people-${rows}-${!!mood}`;
   mat.onBeforeCompile = (s) => {
-    if (mood) { s.uniforms.uHype = mood.hype; s.uniforms.uJump = mood.jump; s.uniforms.uT = mood.time; }
-    s.vertexShader = `attribute vec3 cell;${mood ? "uniform float uHype,uJump,uT;" : ""}\n` + s.vertexShader
+    if (mood) { s.uniforms.uHype = mood.hype; s.uniforms.uJump = mood.jump; s.uniforms.uT = mood.time; s.uniforms.uWave = mood.wave; }
+    s.vertexShader = `attribute vec3 cell;${mood ? "uniform float uHype,uJump,uT;uniform vec2 uWave;varying float vGlow,vDim;" : ""}\n` + s.vertexShader
       .replace("#include <uv_vertex>", `#include <uv_vertex>
         float row = cell.y;
         ${mood ? "float turn = fract(cell.z * 17.3 + floor(uT * (0.5 + cell.z * 0.5) + cell.z * 9.0) * 0.618); if (turn < uHype) row += 2.0;" : ""}
@@ -181,7 +181,13 @@ function cutouts(rt: THREE.WebGLRenderTarget, rows: number, view: { w: number; h
       .replace("#include <begin_vertex>", `#include <begin_vertex>
         ${mood ? `float beat = uT * (5.0 + cell.z * 4.0) + cell.z * 40.0;
         transformed.y += abs(sin(beat)) * (0.015 + uJump * 0.3) * step(cell.z, 0.35 + uJump);
-        transformed.x += sin(beat * 0.31) * 0.02 * uv.y;` : ""}`);
+        transformed.x += sin(beat * 0.31) * 0.02 * uv.y;
+        // A wave of light and people rolls up the stands on every beat
+        float gap = (instanceMatrix[3].y - uWave.x) / 2.6;
+        vGlow = uWave.y * exp(-gap * gap);
+        vDim = 1. - 0.42 * uWave.y;
+        transformed.y += vGlow * 0.34 * (0.5 + cell.z);` : ""}`);
+    if (mood) s.fragmentShader = "varying float vGlow,vDim;\n" + s.fragmentShader.replace("#include <alphatest_fragment>", "#include <alphatest_fragment>\ndiffuseColor.rgb = diffuseColor.rgb * (vDim + vGlow * 3.4) + vec3(.34,.24,.1) * vGlow;");
   };
   mesh.frustumCulled = false;
   return mesh;

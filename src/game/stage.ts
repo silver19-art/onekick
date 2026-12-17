@@ -38,6 +38,7 @@ export class Stage {
   private side = 1;
   private beatAt = 0;
   private cheer = 0;
+  onPulse: (amount: number) => void = () => {};
   onBeat: (hard: boolean) => void = () => {};
   private raf = 0;
   private last = 0;
@@ -47,6 +48,7 @@ export class Stage {
   private stadium = "";
   private built: Built | null = null;
   private hype = { value: 0.15 };
+  private wave = { value: new THREE.Vector2(0, 0) };
   private mood: "wait" | "hold" | "flight" | "joy" | "groan" = "wait";
   private key = new THREE.DirectionalLight("#ffffff", 2.7);
   private caught: { t: number; x: number; y: number } | null = null;
@@ -341,8 +343,11 @@ export class Stage {
     this.cheer = Math.max(0, this.cheer - dt);
     this.beatAt += dt * (this.cheer > 0 ? 2.2 : hold ? 1.9 : 1.05);
     if (this.beatAt >= 1) { this.beatAt %= 1; if (waiting) this.onBeat(hold); }
-    const b = Math.exp(-this.beatAt * 5), size = this.calm ? 0 : this.cheer > 0 ? 0.32 : waiting ? (hold ? 0.26 : 0.15) : 0;
-    this.gl.toneMappingExposure = 1.2 - size * 0.25 + size * b * 1.0;
+    const b = Math.exp(-this.beatAt * 4.2), size = this.calm ? 0 : this.cheer > 0 ? 1 : waiting ? (hold ? 0.95 : 0.65) : 0.12;
+    this.gl.toneMappingExposure = 1.2 + size * (b * 0.34 - 0.09);
+    this.built?.pulse(this.calm ? 0.35 : size * b);
+    this.onPulse(this.calm ? 0 : size * b);
+    this.wave.value.set(this.beatAt * (hold || this.cheer > 0 ? 34 : 26), size * (1 - this.beatAt * 0.3));
     if (this.cheer === 0) this.jump.value = !this.calm && waiting ? b * (hold ? 0.3 : 0.16) : 0;
   }
 
@@ -446,7 +451,7 @@ export class Stage {
     this.venue.clear();
     this.ribbons = [];
     const v = this.venue;
-    this.built = buildStadium(this.gl, k, kits, this.glow, { hype: this.hype, jump: this.jump, time: this.clock });
+    this.built = buildStadium(this.gl, k, kits, this.glow, { hype: this.hype, jump: this.jump, time: this.clock, wave: this.wave });
     this.built.flashes.visible = !this.calm;
     v.add(this.built.root);
     this.key.color.set(k.light);

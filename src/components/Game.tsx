@@ -13,6 +13,7 @@ type Panel = null | "result" | "over" | "locker" | "leaders" | "rules";
 export default function Game() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const trail = useRef<SVGPolylineElement>(null);
+  const edge = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const pts = useRef<Pt[]>([]);
   const busy = useRef(false);
@@ -66,7 +67,8 @@ export default function Game() {
       try {
         const s = new Stage(el);
         stage.current = s;
-        s.onBeat = sfx.beat;
+        s.onPulse = (a) => { if (edge.current) edge.current.style.opacity = a.toFixed(3); };
+        s.onBeat = (hard) => { sfx.beat(hard); if (hard) navigator.vibrate?.(12); };
         if (process.env.NODE_ENV !== "production") (window as unknown as { stage: Stage }).stage = s;
         // Phones can throw the graphics away in the background. The kick is already saved, so start clean.
         el.addEventListener("webglcontextlost", (e) => { if (!off) { e.preventDefault(); el.addEventListener("webglcontextrestored", () => location.reload(), { once: true }); } });
@@ -200,8 +202,9 @@ export default function Game() {
   const back = () => { setTip(""); setMode("daily"); if (ses?.kick) setPanel("result"); };
 
   return (
-    <main className="game">
+    <main className="game" onClickCapture={wakeAudio}>
       <canvas ref={canvas} role="img" aria-label={`Night stadium, ${yards}-yard field goal`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+      <div ref={edge} className="edge" aria-hidden="true" />
       <svg className="swipe" aria-hidden="true"><polyline ref={trail} /></svg>
 
       <header className={flying ? "quiet" : ""}>
