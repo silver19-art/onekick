@@ -81,6 +81,21 @@ export function scenarioFrom(seed: number): Scenario {
 const seedFor = (day: number) => day * 7919 + 13;
 export const scenarioFor = (day: number) => scenarioFrom(seedFor(day));
 
+type Result = { yards: number; made: boolean; reason: string; feet: number; hitPost: boolean };
+/** 0 to 1,000. Makes earn 500 plus accuracy and distance, so two friends who both made it can still compare. */
+export function scoreFor(k: Result): number {
+  if (k.reason === "blocked") return 0;
+  if (!k.made) return Math.round(Math.max(0, 300 - k.feet * 20));
+  return Math.round(500 + 350 * Math.min(1, k.feet / 8) + 150 * ((k.yards - START) / (MAX_DISTANCE - START)));
+}
+export function kickerType(k: Result): string {
+  if (k.reason === "blocked") return "Deer in the headlights";
+  if (k.made) return k.hitPost ? "Lucky bounce" : k.feet >= 7.5 ? "Automatic" : k.feet >= 4.5 ? "Ice veins" : k.feet >= 1.5 ? "Gets it done" : "Heart attack kicker";
+  if (k.hitPost) return "Doink artist";
+  if (k.reason === "short") return "Skipped leg day";
+  return k.feet < 3 ? "So close it hurts" : k.feet < 15 ? "Big leg, no aim" : "Parking lot legend";
+}
+
 export type Ball = { id: string; name: string; need: number };
 export const BALLS: Ball[] = [
   { id: "leather", name: "Game ball", need: 0 },

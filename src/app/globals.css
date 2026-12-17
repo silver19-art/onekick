@@ -66,6 +66,10 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .x { flex: none; width: 44px; height: 44px; margin: -8px -10px 0 0; background: none; border: 0; cursor: pointer; display: grid; place-items: center; }
 .lead { font-size: 17px; }
 dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--ink); color: var(--chalk); border-radius: 12px; padding: 12px 4px; text-align: center; }
+.card { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 12px; background: var(--post); border-radius: 12px; padding: 12px 14px; }
+.card p { font-size: 14px; }
+.card b { display: block; font-size: 20px; line-height: 1.2; font-weight: 800; }
+.card small { font-size: 14px; font-weight: 600; white-space: nowrap; }
 dt { font-size: 14px; }
 dd { font: 400 38px/1.1 Graduate, serif; }
 dd small { font-size: 17px; }
@@ -78,6 +82,7 @@ dd small { font-size: 17px; }
 .name input { min-height: 48px; border: 2px solid var(--ink); border-radius: 10px; padding: 0 12px; background: #fff; flex: 1.6; }
 .next { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 0 8px; min-height: 30px; }
 .num { font-variant-numeric: tabular-nums; }
+a.link { color: inherit; display: inline-flex; align-items: center; }
 .link { border: 0; background: none; min-height: 44px; padding: 0 4px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; font-weight: 650; }
 legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 .shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }

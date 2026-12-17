@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { checkName } from "@/lib/names";
 import { readSwipe, simulate, YARD, type KickInput } from "@/lib/physics";
-import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, scenarioFor, unlockedBetween, windSpeed } from "@/lib/rules";
+import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, scenarioFor, scoreFor, kickerType, unlockedBetween, windSpeed } from "@/lib/rules";
 import { makeStore, type Store } from "@/lib/store";
 
 const calm = { sky: "clear", windX: 0, windZ: 0 } as const;
@@ -37,6 +37,14 @@ describe("rules", () => {
       expect(s.them - s.us).toBeLessThanOrEqual(3);
       if (s.good.startsWith("You win")) expect(s.us + 3).toBeGreaterThan(s.them); else expect(s.us + 3).toBe(s.them);
     }
+  });
+  it("scores 0 to 1,000 and always ranks a make over a miss", () => {
+    const k = { yards: 20, made: true, reason: "good", feet: 0, hitPost: false };
+    expect(scoreFor({ ...k, yards: 80, feet: 9 })).toBe(1000);
+    expect(scoreFor(k)).toBeGreaterThan(scoreFor({ ...k, made: false, reason: "left" }));
+    expect(scoreFor({ ...k, made: false, reason: "blocked" })).toBe(0);
+    expect(scoreFor({ ...k, made: false, reason: "right", feet: 90 })).toBe(0);
+    expect(kickerType({ ...k, feet: 8 })).toBe("Automatic");
   });
   it("unlocks each item once", () => {
     expect(unlockedBetween(2, 3).map((u) => u.id)).toEqual(["white"]);

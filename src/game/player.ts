@@ -7,7 +7,7 @@ export const THIGH = 0.46, SHIN = 0.45, FOOT = 0.09, SPINE = 0.56, UPPER = 0.31;
 
 type Ring = [y: number, rx: number, rz: number, color: string, z?: number];
 /** Stack ovals into one smooth skin. A higher `square` makes the ovals boxier, for pads. */
-function loft(rings: Ring[], square = 2, seg = 12) {
+export function loft(rings: Ring[], square = 2, seg = 12) {
   const pos: number[] = [], col: number[] = [], idx: number[] = [], c = new THREE.Color();
   const cap = (r: Ring): Ring => [r[0], 0.0005, 0.0005, r[3], r[4]];
   const all = [cap(rings[0]), ...rings, cap(rings[rings.length - 1])];

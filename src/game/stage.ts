@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { type Conditions, type Scenario, rng, windSpeed } from "@/lib/rules";
+import { Refs } from "./refs";
 import { Squad } from "./squad";
 import { BAR, HALF, RUSH, TOP, YARD, type Flight } from "@/lib/physics";
 
@@ -41,6 +42,7 @@ export class Stage {
   private cond: Conditions = { sky: "clear", windX: 0, windZ: 0 };
   private flight: { f: Flight; t: number; ev: StageEvents; said: Set<string> } | null = null;
   private squad: Squad | null = null;
+  private refs: Refs | null = null;
   /** Seconds since the snap, or -1 while everyone is set. */
   private play = -1;
   private cue: { hold(): void; late(): void } | null = null;
@@ -125,6 +127,7 @@ export class Stage {
     this.side = o.foot === "right" ? 1 : -1;
     this.squad!.setFoot(o.foot);
     this.squad!.lineUp();
+    this.refs!.call(null);
     this.play = -1;
     this.cue = null;
     this.cheer = 0;
@@ -206,6 +209,7 @@ export class Stage {
       if (this.cue && this.play >= HOLD + RUSH) { const c = this.cue; this.cue = null; c.late(); }
     }
     this.squad?.step(dt, this.play - HOLD);
+    this.refs?.step(dt);
     this.pulse(dt);
     const t = this.clock.value;
     const fl = this.flight;
@@ -225,7 +229,7 @@ export class Stage {
         const goal = -this.yards * YARD;
         const p = ease(Math.min(1, fl.t / Math.max(0.6, f.crossAt > 0 ? f.crossAt : 2.2)));
         const z1 = Math.min(5.4, goal + 17);
-        this.cam.position.set(x * 0.25 * p, 2.35 + 1.5 * p, 5.4 + (z1 - 5.4) * p);
+        this.cam.position.set(THREE.MathUtils.clamp(x * 0.25, -0.7, 0.7) * p, 2.35 + 1.5 * p, 5.4 + (z1 - 5.4) * p);
         const tilt = THREE.MathUtils.degToRad(-5.5 + 10 * p);
         this.cam.rotation.x += (tilt - this.cam.rotation.x) * Math.min(1, dt * 5);
       }
@@ -238,8 +242,10 @@ export class Stage {
       }
       const once = (k: string, when: number, go: () => void) => { if (when > 0 && fl.t >= when && !said.has(k)) { said.add(k); go(); } };
       once("doink", f.doinkAt, ev.doink);
-      once("cross", f.crossAt, () => { this.paintBoard(f.made ? "It's good!" : f.reason === "short" ? "Short" : `Wide ${f.reason}`, `${this.yards} yards`); if (f.made) { this.cheer = 3; this.squad?.celebrate(); this.jump.value = 1; if (!this.calm) this.pop(); } ev.crossed(f); });
-      once("done", f.crossAt > 0 ? f.crossAt + 1.15 : n / 60, () => { if (f.crossAt < 0) { this.paintBoard(f.reason === "blocked" ? "Blocked" : "Short", `${this.yards} yards`); ev.crossed(f); } ev.done(f); });
+      once("cross", f.crossAt, () => { this.refs?.call(f.made ? "good" : "no"); this.paintBoard(f.made ? "It's good!" : f.reason === "short" ? "Short" : `Wide ${f.reason}`, `${this.yards} yards`); if (f.made) { this.cheer = 3; this.squad?.celebrate(); this.jump.value = 1; if (!this.calm) this.pop(); } ev.crossed(f); });
+      if (f.crossAt < 0) once("down", n / 60, () => { this.refs?.call("no"); this.paintBoard(f.reason === "blocked" ? "Blocked" : "Short", `${this.yards} yards`); ev.crossed(f); });
+      // Long enough to see the officials make the call.
+      once("done", (f.crossAt > 0 ? f.crossAt : n / 60) + 2.1, () => ev.done(f));
     }
     for (const s of this.trail) s.material.opacity = Math.max(0, s.material.opacity - dt * 0.9);
 
@@ -424,6 +430,9 @@ export class Stage {
     blades.rotation.x = -Math.PI / 2;
     blades.position.set(0, 0.012, LONG / 2);
     v.add(ground, field, blades);
+
+    this.refs = new Refs();
+    v.add(this.refs.root);
 
     // Posts
     const yellow = new THREE.MeshStandardMaterial({ color: "#ffce2b", emissive: "#ffb800", emissiveIntensity: 0.45, roughness: 0.4 });

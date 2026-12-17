@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { leaders, setName, type Prefs, type Session } from "@/game/save";
 import type { Kick, Leader } from "@/lib/store";
-import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, scenarioFor, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
+import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, scenarioFor, scoreFor, kickerType, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
 
 export function Wind({ cond }: { cond: Conditions }) {
   const mph = windSpeed(cond), turn = (Math.atan2(cond.windX, -cond.windZ) * 180) / Math.PI;
@@ -40,6 +40,7 @@ export function shareText(k: Kick, streak: number, lost: number, url: string) {
   const l = [`One Kick #${gameNumber(k.day)} 🏈`, `${k.yards} yards, ${scenarioFor(k.day).tag}`, `${windSpeed(c)} mph wind${c.sky === "clear" ? "" : `, ${skyWords[c.sky].toLowerCase()}`}`];
   if (k.made) l.push(`✅ ${headline(k)} Streak: ${streak}`);
   else l.push(`❌ ${headline(k)}${k.feet ? ` by ${inches(k.feet)}` : ""}.${lost ? ` ${lost}-day streak, gone.` : ""}`);
+  l.push(`${scoreFor(k)}/1000, "${kickerType(k)}"`);
   if (url) l.push(url);
   return l.join("\n");
 }
@@ -66,6 +67,7 @@ export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadi
   return (
     <Sheet title={headline(k)} onClose={p.onClose} tone={k.made ? "good" : "miss"}>
       <p className="lead"><b>{k.made ? scenarioFor(k.day).good : scenarioFor(k.day).bad}</b> {detail(k)} {k.yards === RECORD_YARDS && k.made && "That ties the longest field goal in pro history. "}{k.yards === RECORD_YARDS + 1 && k.made && "That's longer than any field goal ever made in a pro game. "}{lost > 0 && `Your ${lost}-day streak is over.`}</p>
+      <div className="card"><p>Kicker type<b>{kickerType(k)}</b></p><p>Score<b>{scoreFor(k).toLocaleString()}<small> / 1,000</small></b></p></div>
       <dl>
         <div><dt>Streak</dt><dd>{streak}</dd></div>
         <div><dt>Best</dt><dd>{best}</dd></div>
@@ -81,8 +83,22 @@ export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadi
       {p.fresh.length > 0 && <p className="won"><span>Unlocked: {p.fresh.map((f) => f.name).join(", ")}</span><button onClick={p.onLocker}>Open locker</button></p>}
       {p.ses.mode === "online" && !name && <NameForm onName={p.onName} />}
       <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={p.onPractice}>Practice</button></div>
+      <Remind />
       <p className="next">Next kick in <Countdown />{p.ses.mode === "online" && name && <button className="link" onClick={p.onLeaders}>See the leaders</button>}</p>
     </Sheet>
+  );
+}
+
+/** A daily noon event. Everything is in the link, so no account or email is needed. */
+function Remind() {
+  const preview = !!process.env.NEXT_PUBLIC_DEVICE_ONLY;
+  const [d] = useState(() => new Date(Date.now() + 864e5).toISOString().slice(0, 10).replaceAll("-", ""));
+  const q = new URLSearchParams({ action: "TEMPLATE", text: "Take today's One Kick", details: preview ? "One kick a day. Keep the streak alive." : `${location.origin}`, dates: `${d}T120000/${d}T120500`, recur: "RRULE:FREQ=DAILY" });
+  return (
+    <p className="next">Daily reminder:
+      <a className="link" href={`https://calendar.google.com/calendar/render?${q}`} target="_blank" rel="noreferrer" aria-label="Add to Google Calendar">Google</a>
+      {!preview && <a className="link" href="/api/remind" aria-label="Add to Apple Calendar">Apple</a>}
+    </p>
   );
 }
 
