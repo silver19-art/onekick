@@ -20,8 +20,8 @@ export type KickInput = { aim: number; power: number; curve: number; late?: bool
 export const CATCH = 0.5;
 /** Seconds from the snap until the ball is down and can be kicked. */
 export const HOLD = 0.74;
-/** Seconds from the hold until the rush arrives. */
-export const RUSH = 0.86;
+/** Seconds from the hold until the rush arrives. A real one leaves 0.86; this is a little kinder to thumbs. */
+export const RUSH = 1.3;
 export type Reason = "good" | "left" | "right" | "short" | "blocked";
 export type Flight = {
   made: boolean;

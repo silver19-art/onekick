@@ -62,7 +62,10 @@ export function wakeAudio() {
       const c = ac.createDynamicsCompressor();
       c.threshold.value = -14; c.ratio.value = 5; c.attack.value = 0.004; c.release.value = 0.22;
       c.connect(ac.destination);
-      out = c;
+      const loud = ac.createGain();
+      loud.gain.value = 1.7;
+      loud.connect(c);
+      out = loud;
       low = ac.createGain(); low.gain.value = 0; low.connect(out);
       high = ac.createGain(); high.gain.value = 0; high.connect(out);
       for (const k of CLIPS) void decode(k);
