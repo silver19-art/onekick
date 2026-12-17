@@ -11,6 +11,7 @@ const TRAIL: Record<string, string> = { leather: "#ffffff", white: "#cfe0ff", go
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 
+type Side = { id: string; color: string; trim: string };
 export type StageEvents = { doink(): void; fireworks(): void; crossed(f: Flight): void; done(f: Flight): void };
 
 export class Stage {
@@ -59,6 +60,9 @@ export class Stage {
   private frames = 0;
   private level = 0;
   private ballId = "";
+  private look: Look = LOOKS.primetime;
+  private venueId = "";
+  private sides = "";
   private glow = dot();
   auto = true;
 
@@ -138,14 +142,18 @@ export class Stage {
   }
 
   /** Line everyone up for the snap. */
-  set(o: { heat: number; yards: number; angle: number; cond: Conditions; stadium: string; ball: string; foot: "right" | "left"; scene: Scenario }) {
-    if (o.stadium !== this.stadium) {
-      this.stadium = o.stadium;
-      const look = LOOKS[o.stadium] ?? LOOKS.primetime;
-      const cream = "#f2eadb", night = o.stadium === "moon" ? "#b24d1f" : "#222a5e";
-      const home: Kit = { jersey: look.zone, trim: cream, pants: cream, helmet: look.zone, stripe: cream, sock: look.zone };
-      const away: Kit = { jersey: night, trim: "#f5c21b", pants: "#b9bfd0", helmet: night, stripe: "#f5c21b", sock: night };
-      this.build(look, { home, away });
+  set(o: { heat: number; yards: number; angle: number; cond: Conditions; stadium: string; ball: string; foot: "right" | "left"; scene: Scenario; team?: Side; foe?: Side }) {
+    const place = `${o.stadium}/${o.team?.id ?? ""}`, sides = `${place}/${o.foe?.id ?? ""}`;
+    if (sides !== this.sides) {
+      const base = LOOKS[o.stadium] ?? LOOKS.primetime;
+      const look: Look = o.team ? { ...base, zone: o.team.color, team: [o.team.color, o.team.trim] } : base;
+      const cream = "#f2eadb", night = o.stadium === "moon" ? "#b24d1f" : "#222a5e", white = "#eceeee";
+      const home: Kit = { jersey: look.zone, trim: cream, pants: cream, helmet: look.zone, stripe: o.team?.trim ?? cream, sock: look.zone };
+      // Visitors wear road whites in a career, so any two teams can be told apart.
+      const away: Kit = o.foe ? { jersey: white, trim: o.foe.color, pants: o.foe.color, helmet: o.foe.color, stripe: o.foe.trim, sock: white } : { jersey: night, trim: "#f5c21b", pants: "#b9bfd0", helmet: night, stripe: "#f5c21b", sock: night };
+      this.look = look;
+      if (place !== this.venueId) { this.venueId = place; this.stadium = o.stadium; this.build(look, { home, away }); }
+      this.sides = sides;
       if (this.squad) { this.scene.remove(this.squad.root); free(this.squad.root); }
       this.squad = new Squad(home, away, this.glow);
       this.scene.add(this.squad.root);
@@ -368,7 +376,7 @@ export class Stage {
 
   private setWeather() {
     if (this.weather) { this.scene.remove(this.weather.pts); free(this.weather.pts); this.weather = null; }
-    const look = LOOKS[this.stadium] ?? LOOKS.primetime, sky = this.cond.sky;
+    const look = this.look, sky = this.cond.sky;
     const range: Record<string, [number, number]> = { clear: [70, 520], rain: [40, 260], snow: [34, 230], fog: [10, 150] };
     this.scene.fog = new THREE.Fog(sky === "fog" ? "#8d95a6" : look.haze, ...range[sky]);
     if (sky !== "rain" && sky !== "snow") return;
@@ -385,7 +393,7 @@ export class Stage {
   /** Today's distance, painted on the grass in front of the ball. */
   private paintNumber(yards: number) {
     const [c, g] = pad(1024, 768);
-    const look = LOOKS[this.stadium] ?? LOOKS.primetime;
+    const look = this.look;
     g.fillStyle = look.paint;
     g.textAlign = "center";
     g.textBaseline = "alphabetic";
@@ -482,19 +490,19 @@ export class Stage {
   private paintScore(s: Scenario) {
     const b = this.built?.board;
     if (!b) return;
-    const { g, map } = b, k = LOOKS[this.stadium] ?? LOOKS.primetime, font = (w: number, px: number) => `${w} ${px}px 'Archivo Variable', sans-serif`;
+    const { g, map } = b, k = this.look, font = (w: number, px: number) => `${w} ${px}px 'Archivo Variable', sans-serif`;
     this.screen(g, k);
     g.textAlign = "center"; g.textBaseline = "middle";
     const side = (x: number, label: string, n: number, color: string) => {
       g.fillStyle = color; g.fillRect(x - 118, 66, 236, 252);
       g.fillStyle = "rgba(255,255,255,.14)"; g.fillRect(x - 118, 66, 236, 58);
-      g.fillStyle = "#fff"; g.font = font(700, 38); g.fillText(label, x, 98);
+      g.fillStyle = "#fff"; g.font = font(700, 38); g.fillText(label, x, 98, 216);
       g.font = font(800, 168); g.fillText(String(n), x, 226, 220);
     };
-    side(768 - 262, "Home", s.us, k.zone);
-    side(768 + 262, "Away", s.them, this.stadium === "moon" ? "#b24d1f" : "#222a5e");
-    g.fillStyle = "#ffd23f"; g.font = font(800, s.clock ? 104 : 58); g.fillText(s.clock || "Overtime", 768, 176, 270);
-    g.fillStyle = "#fff"; g.font = font(700, 46); g.fillText(s.clock ? "4th quarter" : "Next score wins", 768, 262, 270);
+    side(768 - 262, s.home ?? "Home", s.us, k.zone);
+    side(768 + 262, s.away ?? "Away", s.them, s.foe ?? (this.stadium === "moon" ? "#b24d1f" : "#222a5e"));
+    g.fillStyle = "#ffd23f"; g.font = font(800, s.clock ? 104 : 58); g.fillText(s.clock || s.mid || "Overtime", 768, 176, 270);
+    g.fillStyle = "#fff"; g.font = font(700, 46); g.fillText(s.sub ?? (s.clock ? "4th quarter" : "Next score wins"), 768, 262, 270);
     this.pixels(g);
     map.needsUpdate = true;
   }
@@ -503,7 +511,7 @@ export class Stage {
     const b = this.built?.board;
     if (!b) return;
     const { g, map } = b;
-    this.screen(g, LOOKS[this.stadium] ?? LOOKS.primetime);
+    this.screen(g, this.look);
     g.textAlign = "center"; g.textBaseline = "middle";
     g.fillStyle = good ? "#ffd23f" : "#ffffff";
     g.font = "800 132px 'Archivo Variable', sans-serif"; g.fillText(main, 768, 168, 760);

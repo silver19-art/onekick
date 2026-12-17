@@ -61,7 +61,7 @@ export function windWords(c: Conditions): string {
 export const skyWords: Record<Sky, string> = { clear: "Clear", rain: "Rain", snow: "Snow", fog: "Fog" };
 
 /** The story around the kick. It never changes the physics. */
-export type Scenario = { us: number; them: number; clock: string; period: string; tag: string; line: string; good: string; bad: string };
+export type Scenario = { us: number; them: number; clock: string; period: string; tag: string; line: string; good: string; bad: string; home?: string; away?: string; mid?: string; sub?: string; foe?: string };
 export function scenarioFrom(seed: number): Scenario {
   const r = rng(seed ^ 0x5ca1ab1e);
   r(); r();

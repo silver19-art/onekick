@@ -1,4 +1,5 @@
 import type { Kick, Leader, Player, Stats } from "@/lib/store";
+import type { Career } from "@/lib/career";
 import { cleanInput, simulate, type KickInput } from "@/lib/physics";
 import { conditionsFor, dayKey, distanceFor, liveStreak } from "@/lib/rules";
 
@@ -98,3 +99,11 @@ export async function leaders() {
   if (!r.ok) throw new Error();
   return r.data;
 }
+
+/* Careers stay on this device. Each kick is saved as it leaves the foot, so a reload can't undo a miss. */
+const CAREER = "onekick:career", HALL = "onekick:hall";
+export type Legend = { name: string; title: string; score: number; made: number; tried: number; years: number; titles: number };
+export function loadCareer(): Career | null { const c = get<Career>(CAREER); return c?.v === 1 ? c : null; }
+export const saveCareer = (c: Career | null) => put(CAREER, c);
+export const loadHall = () => get<Legend[]>(HALL) ?? [];
+export const addLegend = (l: Legend) => put(HALL, [...loadHall(), l].sort((a, b) => b.score - a.score).slice(0, 10));

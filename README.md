@@ -40,3 +40,6 @@ Without `DATABASE_URL` the game still works, but streaks stay on each device and
 ## Fair play
 
 The browser sends only aim, power and curve. The server works out the distance and the result with the same physics, and allows one kick per player per day. A player is a random id in a cookie, so clearing cookies starts over at 20. A determined cheater could still script a perfect swipe.
+
+## Career mode
+`src/lib/career.ts` holds every rule as plain functions (walk-on tryout, seasons, draft, contracts, cuts, awards, legacy). `test/career.test.ts` simulates 900 careers to keep it balanced. Careers live in the player's browser and never touch the daily kick or the leaderboard. All teams are invented.

@@ -14,7 +14,7 @@ export function Wind({ cond }: { cond: Conditions }) {
   );
 }
 
-function Sheet({ title, children, onClose, tone }: { title: string; children: ReactNode; onClose: () => void; tone?: string }) {
+export function Sheet({ title, children, onClose, tone }: { title: string; children: ReactNode; onClose: () => void; tone?: string }) {
   const box = useRef<HTMLDialogElement>(null), head = useRef<HTMLHeadingElement>(null);
   useEffect(() => { const d = box.current; if (d && !d.open) { d.showModal(); head.current?.focus(); } }, []);
   return (
@@ -52,8 +52,8 @@ function Countdown() {
   return <b className="num">{Math.floor(s / 3600)}:{p(Math.floor(s / 60) % 60)}:{p(s % 60)}</b>;
 }
 
-const home = () => (process.env.NEXT_PUBLIC_DEVICE_ONLY ? "" : location.host);
-async function send(text: string, say: (s: string) => void) {
+export const home = () => (process.env.NEXT_PUBLIC_DEVICE_ONLY ? "" : location.host);
+export async function send(text: string, say: (s: string) => void) {
   if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { await navigator.share({ text }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } }
   try { await navigator.clipboard.writeText(text); say("Copied"); } catch { say("Couldn't copy"); }
   setTimeout(() => say(""), 2000);
@@ -74,7 +74,7 @@ export function Over(p: { made: number; yards: number; reason: string; record: b
   );
 }
 
-export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadium)[]; onName: (n: string) => void; onEndless: () => void; onLocker: () => void; onLeaders: () => void; onClose: () => void }) {
+export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadium)[]; onName: (n: string) => void; onEndless: () => void; onCareer: () => void; onLocker: () => void; onLeaders: () => void; onClose: () => void }) {
   const k = p.ses.kick!, { streak, best, name } = p.ses.player, st = p.ses.stats;
   const [said, say] = useState("");
   const lost = k.made ? 0 : k.yards - START;
@@ -98,7 +98,7 @@ export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadi
       {p.unsaved && <p className="warn">This kick hasn&apos;t saved yet. Reopen the page today with a connection and it will send.</p>}
       {p.fresh.length > 0 && <p className="won"><span>Unlocked: {p.fresh.map((f) => f.name).join(", ")}</span><button onClick={p.onLocker}>Open locker</button></p>}
       {p.ses.mode === "online" && !name && <NameForm onName={p.onName} />}
-      <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={p.onEndless}>Play endless</button></div>
+      <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={p.onEndless}>Endless</button><button onClick={p.onCareer}>Career</button></div>
       <Remind />
       <p className="next">Next kick in <Countdown />{p.ses.mode === "online" && name && <button className="link" onClick={p.onLeaders}>See the leaders</button>}</p>
     </Sheet>
@@ -190,6 +190,7 @@ export function Rules({ shake, onShake, sound, onSound, onClose }: { shake: bool
         <li>Tap “Snap the ball,” wait for the hold, then swipe up toward the posts. The rush gets there two seconds after the snap, so kick right away. Faster goes farther, and a curved swipe bends the ball.</li>
         <li>Watch the crowd meter. The longer you wait, the louder it gets, and the more the stadium shakes.</li>
         <li>Endless mode moves you to random spots until you miss. Play it as often as you like.</li>
+        <li>Career mode takes you from a college tryout to the pros. Your kicks keep your job.</li>
         <li>Wind pushes the ball, so aim into it. Everyone gets the same weather each day.</li>
       </ul>
       <div className="row"><button aria-pressed={sound} onClick={() => onSound(!sound)}>Sound {sound ? "on" : "off"}</button><button aria-pressed={shake} onClick={() => onShake(!shake)}>Shake {shake ? "on" : "off"}</button></div>
