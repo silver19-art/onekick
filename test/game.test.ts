@@ -2,7 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { checkName } from "@/lib/names";
 import { readSwipe, simulate, YARD, type KickInput } from "@/lib/physics";
-import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, unlockedBetween, windSpeed } from "@/lib/rules";
+import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, scenarioFor, unlockedBetween, windSpeed } from "@/lib/rules";
 import { makeStore, type Store } from "@/lib/store";
 
 const calm = { sky: "clear", windX: 0, windZ: 0 } as const;
@@ -29,6 +29,14 @@ describe("rules", () => {
     expect(dayKey(Date.UTC(2026, 11, 18, 4, 59, 59))).toBe(D0);
     expect(dayKey(Date.UTC(2026, 11, 18, 5, 0, 0))).toBe(D0 + 1);
     expect(msToNextDay(Date.UTC(2026, 11, 18, 4, 59, 0))).toBe(60000);
+  });
+  it("writes scenarios that add up", () => {
+    for (let d = D0; d < D0 + 400; d++) {
+      const s = scenarioFor(d);
+      expect(s.them - s.us).toBeGreaterThanOrEqual(0);
+      expect(s.them - s.us).toBeLessThanOrEqual(3);
+      if (s.good.startsWith("You win")) expect(s.us + 3).toBeGreaterThan(s.them); else expect(s.us + 3).toBe(s.them);
+    }
   });
   it("unlocks each item once", () => {
     expect(unlockedBetween(2, 3).map((u) => u.id)).toEqual(["white"]);
@@ -65,6 +73,9 @@ describe("flight", () => {
     const k = { aim: 0.0312345, power: 0.77777, curve: 0.1 };
     expect(simulate(k, 55, conditionsFor(D0))).toEqual(simulate(k, 55, conditionsFor(D0)));
     expect(-55 * YARD).toBeLessThan(0);
+  });
+  it("blocks a late kick from anywhere", () => {
+    expect(simulate({ aim: 0, power: 1, curve: 0, late: true }, 20, calm)).toMatchObject({ made: false, reason: "blocked" });
   });
   it("ignores taps, sideways and downward swipes", () => {
     const go = (x: number, y: number) => readSwipe([{ x: 200, y: 600, t: 0 }, { x: 200 + x, y: 600 + y, t: 150 }], 800);

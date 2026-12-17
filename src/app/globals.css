@@ -32,6 +32,11 @@ nav { display: flex; gap: 2px; margin-right: -8px; }
 nav button { background: none; border: 0; min-height: 44px; padding: 0 8px; margin-top: -8px; font-size: 15px; font-weight: 650; cursor: pointer; text-shadow: 0 1px 5px rgb(10 14 50 / .75); }
 
 .call { position: absolute; inset: 19% 12px auto; text-align: center; font: 400 clamp(44px, 13vw, 104px)/1 Graduate, serif; pointer-events: none; text-shadow: 0 4px 0 var(--ink), 0 8px 34px rgb(10 14 50 / .7); }
+.now { position: absolute; inset: auto 0 calc(12% + env(safe-area-inset-bottom)); text-align: center; font: 400 34px/1 Graduate, serif; pointer-events: none; text-shadow: 0 3px 0 var(--ink), 0 4px 18px rgb(10 14 50 / .8); }
+.wide { width: min(320px, 100%); margin-top: 6px; font-size: 18px; }
+.bench .wide { width: 100%; margin: 0 0 8px; }
+/* The stadium screen shows the call instead; screen readers still hear it. */
+.onboard { opacity: 0; }
 footer { position: absolute; inset: auto 0 0; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0 16px calc(14px + env(safe-area-inset-bottom)); pointer-events: none; text-align: center; }
 footer button, .bench { pointer-events: auto; }
 .hint { font-size: 18px; font-weight: 700; text-shadow: 0 1px 8px rgb(5 25 15 / .95); }
@@ -77,6 +82,7 @@ dd small { font-size: 17px; }
 legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 .shelf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .shelf.stadium { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.shelf.stadium button:first-child { grid-column: 1 / -1; }
 .shelf button { display: grid; justify-items: center; gap: 2px; padding: 12px 6px 10px; background: var(--soft); border: 3px solid transparent; border-radius: 12px; cursor: pointer; line-height: 1.2; }
 .shelf button[aria-pressed=true] { border-color: var(--ink); }
 .shelf b { font-size: 15px; }

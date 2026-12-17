@@ -50,7 +50,7 @@ export function conditionsFrom(seed: number): Conditions {
   return { sky, windX: round(Math.cos(a) * mph), windZ: round(Math.sin(a) * mph * 0.6) };
 }
 const round = (n: number) => Math.round(n * 10) / 10;
-export const conditionsFor = (day: number) => conditionsFrom(day * 7919 + 13);
+export const conditionsFor = (day: number) => conditionsFrom(seedFor(day));
 
 export const windSpeed = (c: Conditions) => Math.round(Math.hypot(c.windX, c.windZ));
 export function windWords(c: Conditions): string {
@@ -59,6 +59,27 @@ export function windWords(c: Conditions): string {
   return c.windZ > 0 ? "In your face" : "At your back";
 }
 export const skyWords: Record<Sky, string> = { clear: "Clear", rain: "Rain", snow: "Snow", fog: "Fog" };
+
+/** The story around the kick. It never changes the physics. */
+export type Scenario = { us: number; them: number; clock: string; period: string; tag: string; line: string; good: string; bad: string };
+export function scenarioFrom(seed: number): Scenario {
+  const r = rng(seed ^ 0x5ca1ab1e);
+  r(); r();
+  const them = [13, 16, 17, 20, 21, 23, 24, 27, 28, 30, 31][Math.floor(r() * 11)];
+  const k = r();
+  const clock = `0:0${1 + Math.floor(r() * 8)}`;
+  if (k < 0.16) return { us: them, them, clock: "", period: "Overtime", tag: "overtime", line: "Overtime, tied. Make it and you win.", good: `You win ${them + 3}-${them} in overtime.`, bad: `Still tied at ${them}.` };
+  const down = k < 0.4 ? 0 : k < 0.58 ? 1 : k < 0.78 ? 2 : 3, us = them - down;
+  const tag = down ? `down ${down}, ${clock} left` : `tied, ${clock} left`;
+  const line = `${down ? `Down ${down}` : "Tied"} with ${clock} left. Make it ${down === 3 ? "to force overtime" : "and you win"}.`;
+  return {
+    us, them, clock, period: "4th", tag, line,
+    good: down === 3 ? `Tied at ${them}. You're going to overtime.` : `You win ${us + 3}-${them}.`,
+    bad: down ? `You lose ${them}-${us}.` : `Still tied at ${them}. Overtime.`,
+  };
+}
+const seedFor = (day: number) => day * 7919 + 13;
+export const scenarioFor = (day: number) => scenarioFrom(seedFor(day));
 
 export type Ball = { id: string; name: string; need: number };
 export const BALLS: Ball[] = [
@@ -71,6 +92,7 @@ export const BALLS: Ball[] = [
 ];
 export type Stadium = { id: string; name: string; need: number };
 export const STADIUMS: Stadium[] = [
+  { id: "primetime", name: "Prime time", need: 0 },
   { id: "hometown", name: "Hometown", need: 0 },
   { id: "bowl", name: "The bowl", need: 5 },
   { id: "downtown", name: "Downtown", need: 15 },

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { leaders, setName, type Prefs, type Session } from "@/game/save";
 import type { Kick, Leader } from "@/lib/store";
-import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
+import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, scenarioFor, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
 
 export function Wind({ cond }: { cond: Conditions }) {
   const mph = windSpeed(cond), turn = (Math.atan2(cond.windX, -cond.windZ) * 180) / Math.PI;
@@ -28,15 +28,16 @@ function Sheet({ title, children, onClose, tone }: { title: string; children: Re
 }
 
 const inches = (ft: number) => (ft < 1 ? `${Math.max(1, Math.round(ft * 12))} in` : ft < 10 ? `${ft.toFixed(1)} ft` : `${Math.round(ft)} ft`);
-export const headline = (k: Kick) => (k.made ? (k.hitPost ? "Off the post and in!" : "It's good!") : k.hitPost ? "Off the post" : k.reason === "short" ? "Short" : `Wide ${k.reason}`);
+export const headline = (k: Kick) => (k.reason === "blocked" ? "Blocked" : k.made ? (k.hitPost ? "Off the post and in!" : "It's good!") : k.hitPost ? "Off the post" : k.reason === "short" ? "Short" : `Wide ${k.reason}`);
 function detail(k: Kick) {
   if (k.made) return k.hitPost ? `${k.yards} yards, and it needed the bounce.` : k.feet < 1.5 ? `${k.yards} yards, with ${inches(k.feet)} to spare.` : `${k.yards} yards, clean through.`;
+  if (k.reason === "blocked") return `${k.yards} yards. The rush got there before your swipe.`;
   if (k.hitPost) return `${k.yards} yards, and the post said no.`;
   return `${k.yards} yards, missed by ${inches(k.feet)}.`;
 }
 export function shareText(k: Kick, streak: number, lost: number, url: string) {
   const c = conditionsFor(k.day);
-  const l = [`One Kick #${gameNumber(k.day)} 🏈`, `${k.yards} yards, ${windSpeed(c)} mph wind${c.sky === "clear" ? "" : `, ${skyWords[c.sky].toLowerCase()}`}`];
+  const l = [`One Kick #${gameNumber(k.day)} 🏈`, `${k.yards} yards, ${scenarioFor(k.day).tag}`, `${windSpeed(c)} mph wind${c.sky === "clear" ? "" : `, ${skyWords[c.sky].toLowerCase()}`}`];
   if (k.made) l.push(`✅ ${headline(k)} Streak: ${streak}`);
   else l.push(`❌ ${headline(k)}${k.feet ? ` by ${inches(k.feet)}` : ""}.${lost ? ` ${lost}-day streak, gone.` : ""}`);
   if (url) l.push(url);
@@ -64,7 +65,7 @@ export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadi
   const tomorrow = distanceFor(streak);
   return (
     <Sheet title={headline(k)} onClose={p.onClose} tone={k.made ? "good" : "miss"}>
-      <p className="lead">{detail(k)} {k.yards === RECORD_YARDS && k.made && "That ties the longest field goal in pro history. "}{k.yards === RECORD_YARDS + 1 && k.made && "That's longer than any field goal ever made in a pro game. "}{lost > 0 && `Your ${lost}-day streak is over.`}</p>
+      <p className="lead"><b>{k.made ? scenarioFor(k.day).good : scenarioFor(k.day).bad}</b> {detail(k)} {k.yards === RECORD_YARDS && k.made && "That ties the longest field goal in pro history. "}{k.yards === RECORD_YARDS + 1 && k.made && "That's longer than any field goal ever made in a pro game. "}{lost > 0 && `Your ${lost}-day streak is over.`}</p>
       <dl>
         <div><dt>Streak</dt><dd>{streak}</dd></div>
         <div><dt>Best</dt><dd>{best}</dd></div>
@@ -102,6 +103,7 @@ function NameForm({ onName }: { onName: (n: string) => void }) {
 
 const SWATCH: Record<string, string> = {
   leather: "#8f4722", white: "#eef3ff", gold: "#f2b21c", ice: "#8fdcff", fire: "linear-gradient(#ffd43a,#ff5a14 55%,#b3160c)", galaxy: "linear-gradient(135deg,#e0508c,#3b1d8f 50%,#2e7dff)",
+  primetime: "linear-gradient(#04303f,#c06a35 22% 32%,#0b3b47 33% 58%,#ff8a3c 59% 70%,#2b9150 71%)",
   hometown: "linear-gradient(#10184f,#4b3a86 45%,#f08a5d 70%,#2c8a4b 71%)", bowl: "linear-gradient(#071a4a,#3f86d6 70%,#239152 71%)", downtown: "linear-gradient(#1a1147,#5b2a86 40%,#e0508c 70%,#1f8a66 71%)", moon: "linear-gradient(#05060f,#1c2850 70%,#a3a8ba 71%)",
 };
 export function Locker({ prefs, best, change, onClose }: { prefs: Prefs; best: number; change: (p: Partial<Prefs>) => void; onClose: () => void }) {
@@ -150,7 +152,7 @@ export function Rules({ sound, onSound, onClose }: { sound: boolean; onSound: (v
       <ul className="rules">
         <li>Make it and tomorrow&apos;s kick is a yard longer. You start at {START}.</li>
         <li>Miss a kick, or miss a day, and you&apos;re back to {START}.</li>
-        <li>Swipe up toward the posts. Faster goes farther, and a curved swipe bends the ball.</li>
+        <li>Tap “Snap the ball,” wait for the hold, then swipe up toward the posts before the rush arrives. Faster goes farther, and a curved swipe bends the ball.</li>
         <li>Wind pushes the ball, so aim into it. Everyone gets the same weather each day.</li>
       </ul>
       <div className="row"><button className="main" onClick={onClose}>Got it</button><button aria-pressed={sound} onClick={() => onSound(!sound)}>Sound {sound ? "on" : "off"}</button></div>

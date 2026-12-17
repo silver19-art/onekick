@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { type Conditions, rng, windSpeed } from "@/lib/rules";
-import { BAR, HALF, TOP, YARD, type Flight } from "@/lib/physics";
+import { type Conditions, type Scenario, rng, windSpeed } from "@/lib/rules";
+import { Squad } from "./squad";
+import { BAR, HALF, RUSH, TOP, YARD, type Flight } from "@/lib/physics";
 
 type Look = {
   sky: [string, string, string]; turf: [string, string]; paint: string; concrete: string;
-  crowd: string[]; rows: number; sideRows: number; light: string; fog: string; zone: string; stars: number;
+  crowd: string[]; rows: number; sideRows: number; light: string; fog: string; zone: string; stars: number; roof?: string;
 };
 const LOOKS: Record<string, Look> = {
+  primetime: { sky: ["#04303f", "#0e6470", "#f2a65e"], turf: ["#2b9150", "#237f45"], paint: "#fffaf0", concrete: "#8a5a45", crowd: ["#ff8a3c", "#fff3dd", "#19a7a0", "#ffce2b", "#b8431f", "#fff3dd"], rows: 8, sideRows: 22, light: "#fff1d8", fog: "#3b7a7c", zone: "#b8431f", stars: 160, roof: "#c06a35" },
   hometown: { sky: ["#10184f", "#4b3a86", "#f08a5d"], turf: ["#2c8a4b", "#257a41"], paint: "#f6f8ff", concrete: "#59639a", crowd: ["#ffce2b", "#f6f8ff", "#e4572e", "#3656c9", "#c7cdf0"], rows: 9, sideRows: 8, light: "#fff4d6", fog: "#6a4f86", zone: "#26378f", stars: 350 },
   bowl: { sky: ["#071a4a", "#123d8a", "#3f86d6"], turf: ["#239152", "#1c8047"], paint: "#ffffff", concrete: "#2d4f94", crowd: ["#d92b3a", "#ffffff", "#d92b3a", "#f3b6ba", "#1b2c66"], rows: 24, sideRows: 24, light: "#e9f3ff", fog: "#2a5ca6", zone: "#b3202f", stars: 120 },
   downtown: { sky: ["#1a1147", "#5b2a86", "#e0508c"], turf: ["#1f8a66", "#197a59"], paint: "#f4fbff", concrete: "#4c3a82", crowd: ["#29c5d6", "#ffffff", "#ffce2b", "#e0508c", "#8a7be0"], rows: 12, sideRows: 14, light: "#e6f7ff", fog: "#6d3a8c", zone: "#0f7f93", stars: 80 },
@@ -16,6 +18,7 @@ const LOOKS: Record<string, Look> = {
 const TRAIL: Record<string, string> = { leather: "#ffffff", white: "#cfe0ff", gold: "#ffcf3f", ice: "#7fe3ff", fire: "#ff6a1f", galaxy: "#b884ff" };
 
 const ACROSS = 48.77, LONG = 109.73;
+const HOLD = 0.95;
 const ease = (t: number) => t * t * (3 - 2 * t);
 
 export type StageEvents = { doink(): void; crossed(f: Flight): void; done(f: Flight): void };
@@ -28,7 +31,6 @@ export class Stage {
   private ball = new THREE.Group();
   private shadow: THREE.Mesh;
   private decal: THREE.Mesh | null = null;
-  private tee: THREE.Mesh;
   private ribbons: THREE.Mesh[] = [];
   private weather: { pts: THREE.Points; kind: "rain" | "snow" } | null = null;
   private trail: THREE.Sprite[] = [];
@@ -38,12 +40,20 @@ export class Stage {
   private yards = 20;
   private cond: Conditions = { sky: "clear", windX: 0, windZ: 0 };
   private flight: { f: Flight; t: number; ev: StageEvents; said: Set<string> } | null = null;
+  private squad: Squad | null = null;
+  /** Seconds since the snap, or -1 while everyone is set. */
+  private play = -1;
+  private cue: { hold(): void; late(): void } | null = null;
+  private beatAt = 0;
+  private cheer = 0;
+  onBeat: (hard: boolean) => void = () => {};
   private raf = 0;
   private last = 0;
   private w = 1;
   private h = 1;
   private calm = false;
   private stadium = "";
+  private board: { g: CanvasRenderingContext2D; map: THREE.CanvasTexture } | null = null;
   private ballId = "";
   private glow = dot();
   auto = true;
@@ -56,9 +66,7 @@ export class Stage {
     this.scene.add(this.venue, this.ball);
     this.shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.glow, color: "#000", transparent: true, opacity: 0.55, depthWrite: false }));
     this.shadow.rotation.x = -Math.PI / 2;
-    this.tee = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.17, 0.1, 16), new THREE.MeshLambertMaterial({ color: "#ffce2b" }));
-    this.tee.position.y = 0.05;
-    this.scene.add(this.shadow, this.tee);
+    this.scene.add(this.shadow);
     for (let i = 0; i < 26; i++) {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
       this.trail.push(s);
@@ -98,9 +106,20 @@ export class Stage {
     this.home();
   }
 
-  /** Put everything on the tee. */
-  set(o: { yards: number; cond: Conditions; stadium: string; ball: string }) {
-    if (o.stadium !== this.stadium) { this.stadium = o.stadium; this.build(LOOKS[o.stadium] ?? LOOKS.hometown); }
+  /** Line everyone up for the snap. */
+  set(o: { yards: number; cond: Conditions; stadium: string; ball: string; scene: Scenario }) {
+    if (o.stadium !== this.stadium) {
+      this.stadium = o.stadium;
+      const look = LOOKS[o.stadium] ?? LOOKS.hometown;
+      this.build(look);
+      if (this.squad) { this.scene.remove(this.squad.root); free(this.squad.root); }
+      this.squad = new Squad(look.zone);
+      this.scene.add(this.squad.root);
+    }
+    this.squad!.lineUp();
+    this.play = -1;
+    this.cue = null;
+    this.cheer = 0;
     if (o.ball !== this.ballId) { this.ballId = o.ball; this.dressBall(o.ball); }
     this.yards = o.yards;
     this.cond = o.cond;
@@ -108,11 +127,11 @@ export class Stage {
     this.jump.value = 0;
     this.venue.position.z = -o.yards * YARD;
     this.paintNumber(o.yards);
+    this.paintBoard(`${o.scene.us} - ${o.scene.them}`, o.scene.clock ? `${o.scene.period}  ${o.scene.clock}` : o.scene.period);
     this.setWeather();
     this.trail.forEach((s) => (s.material.opacity = 0));
     if (this.confetti) this.confetti.mesh.visible = false;
-    this.tee.visible = true;
-    this.place(0, 0.1, 0, 0);
+    this.carry(0);
     this.home();
   }
 
@@ -138,7 +157,23 @@ export class Stage {
     return Math.atan2((at - t.x) / (m.x - t.x), -z);
   }
 
+  snap(cue: { hold(): void; late(): void }) {
+    this.play = 0;
+    this.cue = cue;
+  }
+
+  /** Ball from the snapper's hands, through the air, to the hold. */
+  private carry(t: number) {
+    const fly = THREE.MathUtils.clamp((t - 0.08) / 0.5, 0, 1), down = ease(THREE.MathUtils.clamp((t - 0.62) / 0.28, 0, 1));
+    const y = 0.02 + Math.sin(fly * Math.PI) * 0.55 + fly * 0.5 * (1 - down);
+    this.place(-0.25 * fly * (1 - down), y, -6.1 * (1 - fly), 0);
+    this.ball.scale.setScalar(1.7 + 0.4 * fly);
+    this.ball.rotation.set(-0.12 * down + (1 - down) * 1.35, 0, fly < 1 ? fly * 12 : 0);
+  }
+
   kick(f: Flight, ev: StageEvents) {
+    this.cue = null;
+    this.squad?.kicked(f.reason === "blocked");
     this.flight = { f, t: 0, ev, said: new Set() };
   }
 
@@ -155,6 +190,15 @@ export class Stage {
 
   step(dt: number) {
     this.clock.value += dt;
+    if (this.play >= 0) {
+      const was = this.play;
+      this.play += dt;
+      if (!this.flight) this.carry(this.play);
+      if (was < HOLD && this.play >= HOLD) this.cue?.hold();
+      if (this.cue && this.play >= HOLD + RUSH) { const c = this.cue; this.cue = null; c.late(); }
+    }
+    this.squad?.step(dt, this.play - HOLD);
+    this.pulse(dt);
     const t = this.clock.value;
     const fl = this.flight;
     if (fl) {
@@ -168,9 +212,8 @@ export class Stage {
       const at = (k: number) => f.path[a * 3 + k] * (1 - u) + f.path[b * 3 + k] * u;
       const x = at(0), y = at(1), z = at(2);
       this.place(x, y, z, fl.t * 15);
-      this.tee.visible = fl.t < 0.04 || this.calm;
       // Chase from behind, always keeping the posts in frame.
-      if (!this.calm) {
+      if (!this.calm && f.reason !== "blocked") {
         const goal = -this.yards * YARD;
         const p = ease(Math.min(1, fl.t / Math.max(0.6, f.crossAt > 0 ? f.crossAt : 2.2)));
         const z1 = Math.min(5.4, goal + 17);
@@ -187,8 +230,8 @@ export class Stage {
       }
       const once = (k: string, when: number, go: () => void) => { if (when > 0 && fl.t >= when && !said.has(k)) { said.add(k); go(); } };
       once("doink", f.doinkAt, ev.doink);
-      once("cross", f.crossAt, () => { if (f.made) { this.jump.value = 1; if (!this.calm) this.pop(); } ev.crossed(f); });
-      once("done", f.crossAt > 0 ? f.crossAt + 1.15 : n / 60, () => { if (f.crossAt < 0) ev.crossed(f); ev.done(f); });
+      once("cross", f.crossAt, () => { this.paintBoard(f.made ? "It's good!" : f.reason === "short" ? "Short" : `Wide ${f.reason}`, `${this.yards} yards`); if (f.made) { this.cheer = 3; this.squad?.celebrate(); this.jump.value = 1; if (!this.calm) this.pop(); } ev.crossed(f); });
+      once("done", f.crossAt > 0 ? f.crossAt + 1.15 : n / 60, () => { if (f.crossAt < 0) { this.paintBoard(f.reason === "blocked" ? "Blocked" : "Short", `${this.yards} yards`); ev.crossed(f); } ev.done(f); });
     }
     for (const s of this.trail) s.material.opacity = Math.max(0, s.material.opacity - dt * 0.9);
 
@@ -233,6 +276,17 @@ export class Stage {
     this.gl.render(this.scene, this.cam);
   }
 
+  /** The whole stadium beats like a heart: slow before the snap, faster on the hold, loud on a make. Stays well under 3 flashes a second. */
+  private pulse(dt: number) {
+    const waiting = !this.flight, hold = this.play >= 0;
+    this.cheer = Math.max(0, this.cheer - dt);
+    this.beatAt += dt * (this.cheer > 0 ? 2.2 : hold ? 1.9 : 1.05);
+    if (this.beatAt >= 1) { this.beatAt %= 1; if (waiting) this.onBeat(hold); }
+    const b = Math.exp(-this.beatAt * 5), size = this.calm ? 0 : this.cheer > 0 ? 0.32 : waiting ? (hold ? 0.26 : 0.15) : 0;
+    this.gl.toneMappingExposure = 1.25 - size * 0.4 + size * b * 1.6;
+    if (this.cheer === 0) this.jump.value = !this.calm && waiting ? b * (hold ? 0.3 : 0.16) : 0;
+  }
+
   private pop() {
     const n = 260, r = Math.random;
     if (!this.confetti) {
@@ -275,10 +329,8 @@ export class Stage {
     g.fillStyle = look.paint;
     g.textAlign = "center";
     g.textBaseline = "alphabetic";
-    g.font = "620px Graduate, serif";
-    g.fillText(String(yards), 512, 560, 1000);
-    g.font = "118px Graduate, serif";
-    g.fillText("yards", 512, 716);
+    g.font = "800px Graduate, serif";
+    g.fillText(String(yards), 512, 670, 1000);
     // Worn paint, so it reads as grass and not a sticker.
     g.globalCompositeOperation = "destination-out";
     const r = rng(yards);
@@ -286,9 +338,9 @@ export class Stage {
     const map = tex(c);
     map.anisotropy = 8;
     if (!this.decal) {
-      this.decal = new THREE.Mesh(new THREE.PlaneGeometry(5, 7.4), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.93, depthWrite: false }));
+      this.decal = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 4.1), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.93, depthWrite: false }));
       this.decal.rotation.x = -Math.PI / 2;
-      this.decal.position.set(0, 0.025, -5.6);
+      this.decal.position.set(0.55, 0.025, -3.55);
       this.scene.add(this.decal);
     }
     const m = this.decal.material as THREE.MeshBasicMaterial;
@@ -328,6 +380,7 @@ export class Stage {
     free(this.venue);
     this.venue.clear();
     this.ribbons = [];
+    this.board = null;
     const v = this.venue, r = rng(42);
     const hue = (c: string) => new THREE.Color(c);
 
@@ -426,6 +479,8 @@ export class Stage {
     fans.frustumCulled = false;
     v.add(fans);
 
+    if (k.roof) { this.roof(k, k.roof); return; }
+
     // Light towers
     const steel = new THREE.MeshLambertMaterial({ color: "#39447e" }), lamp = new THREE.MeshBasicMaterial({ color: "#ffffff", fog: false });
     const tall = 17 + k.rows * 0.55;
@@ -445,6 +500,63 @@ export class Stage {
       v.add(pole, head, halo);
     }
     this.backdrop(k, r);
+  }
+
+  /** Prime time: a copper canopy over the stands, open to the weather in the middle, and one huge screen. */
+  private roof(k: Look, copper: string) {
+    const v = this.venue, o = new THREE.Object3D();
+    const skin = new THREE.MeshLambertMaterial({ color: copper }), beam = new THREE.MeshLambertMaterial({ color: "#5c3324" });
+    const strip = new THREE.MeshBasicMaterial({ color: k.light, fog: false });
+    const box = (w: number, h: number, d: number, x: number, y: number, z: number, m: THREE.Material, tilt = 0) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      b.position.set(x, y, z);
+      b.rotation.z = tilt;
+      v.add(b);
+    };
+    for (const s of [-1, 1]) {
+      box(30, 0.8, 112, s * 54, 23.5, 24, skin, s * -0.13);
+      box(0.5, 0.6, 112, s * 38.9, 25.2, 24, strip);
+      const ribs = new THREE.InstancedMesh(new THREE.BoxGeometry(30, 1.3, 0.6), beam, 15);
+      for (let i = 0; i < 15; i++) { o.position.set(s * 54, 22.5, -30 + i * 7.7); o.rotation.set(0, 0, s * -0.13); o.scale.setScalar(1); o.updateMatrix(); ribs.setMatrixAt(i, o.matrix); }
+      v.add(ribs);
+      for (const z of [-24, 4, 32]) {
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glow, color: k.light, transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending, fog: false }));
+        halo.position.set(s * 38.5, 25, z);
+        halo.scale.setScalar(20);
+        v.add(halo);
+      }
+    }
+    // Screen wall behind the posts
+    box(96, 18, 1, 0, 9, -27, beam);
+    box(52, 13.6, 1, 0, 14.6, -25.6, skin);
+    box(96, 1.2, 16, 0, 23.6, -32, skin);
+    box(96, 0.5, 0.5, 0, 22.9, -24, strip);
+    const [c, g] = pad(1536, 384), map = tex(c);
+    map.anisotropy = 8;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(48, 12), new THREE.MeshBasicMaterial({ map, fog: false }));
+    face.position.set(0, 14.6, -25);
+    v.add(face);
+    this.board = { g, map };
+  }
+
+  private paintBoard(main: string, sub: string) {
+    if (!this.board) return;
+    const { g, map } = this.board;
+    g.fillStyle = "#0b3b47";
+    g.fillRect(0, 0, 1536, 384);
+    // Slanted bars at both ends; the middle stays clear because phones only see that part.
+    ["#ff8a3c", "#ffce2b", "#19a7a0"].forEach((col, i) => {
+      g.fillStyle = col;
+      for (const s of [-1, 1]) { const x = 768 + s * (700 - i * 95); g.beginPath(); g.moveTo(x - 34 + 45 * s, 0); g.lineTo(x + 34 + 45 * s, 0); g.lineTo(x + 34 - 45 * s, 384); g.lineTo(x - 34 - 45 * s, 384); g.fill(); }
+    });
+    g.fillStyle = "#fffaf0";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.font = "118px Graduate, serif";
+    g.fillText(main, 768, 200, 590);
+    g.font = "58px Graduate, serif";
+    g.fillText(sub, 768, 312, 590);
+    map.needsUpdate = true;
   }
 
   private backdrop(k: Look, r: () => number) {

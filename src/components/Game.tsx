@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Stage } from "@/game/stage";
 import { setSound, sfx, wakeAudio } from "@/game/audio";
 import { type Prefs, type Session, loadPrefs, open, record, savePrefs } from "@/game/save";
-import { readSwipe, simulate, type Pt } from "@/lib/physics";
-import { type Conditions, conditionsFor, conditionsFrom, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
+import { readSwipe, simulate, type KickInput, type Pt } from "@/lib/physics";
+import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
 import { Leaders, Locker, Result, Rules, Wind } from "./Sheets";
 
 type Mode = "loading" | "failed" | "daily" | "practice";
@@ -23,17 +23,19 @@ export default function Game() {
   const [mode, setMode] = useState<Mode>("loading");
   const [panel, setPanel] = useState<Panel>(null);
   const [flying, setFlying] = useState(false);
+  const phase = useRef<"set" | "snap" | "hold">("set");
   const [call, setCall] = useState("");
   const [tip, setTip] = useState("");
   const [unsaved, setUnsaved] = useState(false);
   const [fresh, setFresh] = useState<(Ball | Stadium)[]>([]);
-  const [prac, setPrac] = useState<{ yards: number; cond: Conditions }>({ yards: 30, cond: conditionsFrom(1) });
+  const [prac, setPrac] = useState({ yards: 30, seed: 1 });
 
   const day = ses?.day ?? 0;
   const streak = ses ? liveStreak(ses.player, day) : 0;
   // After today's kick the field shows tomorrow's distance.
   const yards = mode === "practice" ? prac.yards : distanceFor(streak);
-  const cond = mode === "practice" ? prac.cond : conditionsFor(day);
+  const cond = mode === "practice" ? conditionsFrom(prac.seed) : conditionsFor(day);
+  const scene = mode === "practice" ? scenarioFrom(prac.seed) : scenarioFor(day);
   const done = mode === "daily" && !!ses?.kick;
 
   const load = useCallback(() => {
@@ -57,6 +59,7 @@ export default function Game() {
       try {
         const s = new Stage(el);
         stage.current = s;
+        s.onBeat = sfx.beat;
         if (process.env.NODE_ENV !== "production") (window as unknown as { stage: Stage }).stage = s;
         ro = new ResizeObserver(() => s.resize(el.clientWidth, el.clientHeight));
         ro.observe(el);
@@ -76,26 +79,45 @@ export default function Game() {
     return () => { document.removeEventListener("visibilitychange", look); clearInterval(t); };
   }, [ses, load]);
 
-  const key = `${mode}/${yards}/${day}/${prac.cond.windX}/${prac.cond.windZ}/${prefs?.ball}/${prefs?.stadium}`;
+  const key = `${mode}/${yards}/${day}/${prac.seed}/${prefs?.ball}/${prefs?.stadium}`;
   useEffect(() => {
     if (!ready || !prefs || flying) return;
-    stage.current?.set({ yards, cond, stadium: prefs.stadium, ball: prefs.ball });
+    stage.current?.set({ yards, cond, stadium: prefs.stadium, ball: prefs.ball, scene });
+    phase.current = "set";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands in for the conditions object
   }, [ready, key, flying]);
 
   const change = (p: Partial<Prefs>) => setPrefs((o) => { const n = { ...o!, ...p }; savePrefs(n); return n; });
 
-  const shoot = (swipe: Pt[]) => {
+  const snap = () => {
     const s = stage.current;
     if (!s || busy.current) return;
-    const r = readSwipe(swipe, canvas.current!.clientHeight);
-    if (!r) { setTip("Swipe up, toward the posts."); return; }
-    const input = { aim: s.aim(r.dx, r.dy), power: r.power, curve: r.curve };
-    const f = simulate(input, yards, cond);
     busy.current = true;
+    wakeAudio();
+    sfx.snap();
+    phase.current = "snap";
     setFlying(true);
     setTip("");
-    sfx.kick();
+    s.snap({ hold() { phase.current = "hold"; setTip("Kick it!"); }, late() { shoot(null); } });
+  };
+
+  /** Null means the rush got home first. */
+  const shoot = (swipe: Pt[] | null) => {
+    const s = stage.current;
+    if (!s) return;
+    let input: KickInput = { aim: 0, power: 0, curve: 0, late: true };
+    if (swipe) {
+      if (phase.current !== "hold") { setTip("Wait for the hold"); return; }
+      const r = readSwipe(swipe, canvas.current!.clientHeight);
+      if (!r) { setTip("Swipe up!"); return; }
+      input = { aim: s.aim(r.dx, r.dy), power: r.power, curve: r.curve };
+    }
+    phase.current = "set";
+    pts.current = [];
+    trail.current?.setAttribute("points", "");
+    const f = simulate(input, yards, cond);
+    setTip("");
+    if (swipe) sfx.kick(); else sfx.block();
     navigator.vibrate?.(18);
     const daily = mode === "daily", before = ses!.player.best;
     const saved = daily
@@ -109,8 +131,8 @@ export default function Game() {
     s.kick(f, {
       doink() { sfx.doink(); navigator.vibrate?.(40); },
       crossed(x) {
-        setCall(x.made ? "It's good!" : x.reason === "short" ? "Short" : `Wide ${x.reason}`);
-        if (x.made) sfx.good(); else sfx.miss();
+        setCall(x.made ? "It's good!" : x.reason === "blocked" ? "Blocked" : x.reason === "short" ? "Short" : `Wide ${x.reason}`);
+        if (x.made) sfx.good(); else if (x.reason !== "blocked") sfx.miss();
       },
       async done() {
         if (saved) {
@@ -124,9 +146,8 @@ export default function Game() {
     });
   };
 
-  const canKick = ready && !flying && panel === null && (mode === "practice" || (mode === "daily" && !done));
   const down = (e: React.PointerEvent) => {
-    if (!canKick || !e.isPrimary) return;
+    if (phase.current === "set" || !e.isPrimary) return;
     wakeAudio();
     e.currentTarget.setPointerCapture(e.pointerId);
     pts.current = [{ x: e.clientX, y: e.clientY, t: e.timeStamp }];
@@ -147,7 +168,7 @@ export default function Game() {
   const practice = () => {
     setPanel(null);
     setTip("");
-    setPrac({ yards, cond: conditionsFrom(Math.floor(Math.random() * 1e9)) });
+    setPrac({ yards, seed: Math.floor(Math.random() * 1e9) });
     setMode("practice");
   };
   const back = () => { setTip(""); setMode("daily"); if (ses?.kick) setPanel("result"); };
@@ -169,7 +190,9 @@ export default function Game() {
         </nav>
       </header>
 
-      <p className="call" role="status">{call}</p>
+      <p className={prefs?.stadium === "primetime" ? "call onboard" : "call"} role="status">{call}</p>
+
+      {flying && tip && <p className="now" aria-live="assertive">{tip}</p>}
 
       {!flying && panel === null && (
         <footer>
@@ -178,7 +201,8 @@ export default function Game() {
           {mode === "failed" && <><p className="hint">Can&apos;t reach the stadium. Your streak is safe.</p><button className="main" onClick={load}>Try again</button></>}
           {mode === "daily" && !done && (
             <>
-              <p className="hint">{tip || (streak > 0 ? `Streak ${streak}. Swipe up to kick.` : "Swipe up to kick.")}</p>
+              <p className="hint">{scene.line}</p>
+              <button className="main wide" onClick={snap}>Snap the ball</button>
               <button className="plain" onClick={practice}>Practice first</button>
             </>
           )}
@@ -189,10 +213,10 @@ export default function Game() {
                 <label htmlFor="yd">{prac.yards} yards</label>
                 <input id="yd" type="range" min={20} max={80} value={prac.yards} onChange={(e) => setPrac({ ...prac, yards: Number(e.target.value) })} />
               </div>
-              {tip && <p>{tip}</p>}
+              <button className="main wide" onClick={snap}>Snap the ball</button>
               <div className="row">
-                <button onClick={() => setPrac({ ...prac, cond: conditionsFrom(Math.floor(Math.random() * 1e9)) })}>New weather</button>
-                <button className="main" onClick={back}>{ses?.kick ? "Done" : "Take today's kick"}</button>
+                <button onClick={() => setPrac({ ...prac, seed: Math.floor(Math.random() * 1e9) })}>New setup</button>
+                <button onClick={back}>{ses?.kick ? "Done" : "Take today's kick"}</button>
               </div>
             </div>
           )}

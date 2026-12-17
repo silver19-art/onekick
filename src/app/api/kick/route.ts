@@ -14,7 +14,7 @@ export async function POST(req: Request) {
   if (b.day !== day && !late) return Response.json({ error: "wrong day" }, { status: 409 });
   try {
     const db = await s;
-    return Response.json(await db.kick(await ensureId(), b.day, { aim: b.aim, power: b.power, curve: b.curve }));
+    return Response.json(await db.kick(await ensureId(), b.day, { aim: b.aim, power: b.power, curve: b.curve, late: b.late === true }));
   } catch (e) {
     console.error("kick", e);
     return Response.json({ error: "unavailable" }, { status: 503 });

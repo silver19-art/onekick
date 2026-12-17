@@ -3,14 +3,19 @@ import { cleanInput, simulate, type KickInput } from "@/lib/physics";
 import { conditionsFor, dayKey, distanceFor, liveStreak } from "@/lib/rules";
 
 export type Session = { mode: "online" | "device"; day: number; player: Player; kick: Kick | null; stats: Stats | null };
-export type Prefs = { ball: string; stadium: string; sound: boolean; seen: boolean };
+export type Prefs = { ball: string; stadium: string; sound: boolean; seen: boolean; v?: number };
 
 const ME = "onekick:me", PENDING = "onekick:pending", PREFS = "onekick:prefs";
 const get = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
 const put = (k: string, v: unknown) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } };
 
 const fresh: Player = { streak: 0, best: 0, lastDay: null, name: null };
-export const loadPrefs = (): Prefs => ({ ball: "leather", stadium: "hometown", sound: true, seen: false, ...get<Prefs>(PREFS) });
+export function loadPrefs(): Prefs {
+  const p = { ball: "leather", stadium: "primetime", sound: true, seen: false, ...get<Prefs>(PREFS) };
+  // Hometown used to be the default: move those players to the new one once.
+  if (p.v !== 2 && p.stadium === "hometown") p.stadium = "primetime";
+  return { ...p, v: 2 };
+}
 export const savePrefs = (p: Prefs) => put(PREFS, p);
 
 async function call<T>(url: string, body?: unknown): Promise<{ ok: boolean; status: number; data: T }> {

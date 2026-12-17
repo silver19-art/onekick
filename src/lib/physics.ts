@@ -14,8 +14,11 @@ const BALL_R = 0.11;
 const DT = 1 / 240;
 const MPH = 0.447;
 
-export type KickInput = { aim: number; power: number; curve: number };
-export type Reason = "good" | "left" | "right" | "short";
+/** late: the rush got there before the swipe did. */
+export type KickInput = { aim: number; power: number; curve: number; late?: boolean };
+/** Seconds from the hold until the rush arrives. */
+export const RUSH = 2.6;
+export type Reason = "good" | "left" | "right" | "short" | "blocked";
 export type Flight = {
   made: boolean;
   reason: Reason;
@@ -32,12 +35,17 @@ const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 const q = (n: number) => Math.round(n * 1e4) / 1e4;
 
 export function cleanInput(i: KickInput): KickInput {
-  return { aim: q(clamp(i.aim, -0.8, 0.8)), power: q(clamp(i.power, 0, 1)), curve: q(clamp(i.curve, -1, 1)) };
+  return { aim: q(clamp(i.aim, -0.8, 0.8)), power: q(clamp(i.power, 0, 1)), curve: q(clamp(i.curve, -1, 1)), ...(i.late ? { late: true } : {}) };
 }
 
 export function simulate(raw: KickInput, yards: number, c: Conditions): Flight {
   const k = cleanInput(raw);
   const goal = -yards * YARD;
+  if (k.late) {
+    const path: number[] = [];
+    for (let i = 0; i <= 75; i++) { const t = i / 60; path.push(1.9 * t, Math.max(0.12, Math.abs(Math.sin(t * 4.2)) * 1.1 * Math.exp(-t)), 1.5 * t - 2.2 * t * t); }
+    return { made: false, reason: "blocked", hitPost: false, feet: 0, path, crossAt: -1, doinkAt: -1 };
+  }
   const heavy = c.sky === "rain" ? 0.975 : c.sky === "snow" ? 0.96 : 1;
   const speed = (15.5 + 22.5 * k.power) * heavy;
   const loft = 0.53;
