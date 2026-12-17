@@ -182,12 +182,12 @@ function cutouts(rt: THREE.WebGLRenderTarget, rows: number, view: { w: number; h
         ${mood ? `float beat = uT * (5.0 + cell.z * 4.0) + cell.z * 40.0;
         transformed.y += abs(sin(beat)) * (0.015 + uJump * 0.3) * step(cell.z, 0.35 + uJump);
         transformed.x += sin(beat * 0.31) * 0.02 * uv.y;
-        // A wave of light and people rolls up the stands on every beat
+        // The crowd bounces in a wave that rolls up the stands on every beat
         float gap = (instanceMatrix[3].y - uWave.x) / 2.6;
         vGlow = uWave.y * exp(-gap * gap);
-        vDim = 1. - 0.42 * uWave.y;
+        vDim = 1.;
         transformed.y += vGlow * 0.34 * (0.5 + cell.z);` : ""}`);
-    if (mood) s.fragmentShader = "varying float vGlow,vDim;\n" + s.fragmentShader.replace("#include <alphatest_fragment>", "#include <alphatest_fragment>\ndiffuseColor.rgb = diffuseColor.rgb * (vDim + vGlow * 3.4) + vec3(.34,.24,.1) * vGlow;");
+    if (mood) s.fragmentShader = "varying float vGlow,vDim;\n" + s.fragmentShader.replace("#include <alphatest_fragment>", "#include <alphatest_fragment>\ndiffuseColor.rgb = diffuseColor.rgb * (vDim + vGlow * .45);");
   };
   mesh.frustumCulled = false;
   return mesh;

@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BURSTS } from "@/game/fireworks";
 import { Stage } from "@/game/stage";
-import { setSound, sfx, wakeAudio } from "@/game/audio";
+import { setRoar, setSound, sfx, wakeAudio } from "@/game/audio";
 import { type Prefs, type Session, finishRun, loadPrefs, open, record, savePrefs } from "@/game/save";
 import { readSwipe, simulate, type KickInput, type Pt } from "@/lib/physics";
 import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spotWords, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
@@ -14,7 +14,7 @@ type Panel = null | "result" | "over" | "locker" | "leaders" | "rules";
 export default function Game() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const trail = useRef<SVGPolylineElement>(null);
-  const edge = useRef<HTMLDivElement>(null);
+  const meter = useRef<HTMLDivElement>(null);
   const stage = useRef<Stage | null>(null);
   const pts = useRef<Pt[]>([]);
   const busy = useRef(false);
@@ -68,8 +68,16 @@ export default function Game() {
       try {
         const s = new Stage(el);
         stage.current = s;
-        s.onPulse = (a) => { if (edge.current) edge.current.style.opacity = a.toFixed(3); };
-        s.onBeat = (hard) => { sfx.beat(hard); if (hard) navigator.vibrate?.(12); };
+        s.shake = p.shake;
+        s.onBeat = () => { sfx.beat(); navigator.vibrate?.(22); };
+        s.onNoise = (level, db) => {
+          const m = meter.current;
+          setRoar(level);
+          if (!m) return;
+          m.parentElement!.style.setProperty("--loud", s.shake ? level.toFixed(3) : "0");
+          m.style.setProperty("--fill", `${((1 - level) * 100).toFixed(1)}%`);
+          m.querySelector("b")!.textContent = `${db} dB`;
+        };
         if (process.env.NODE_ENV !== "production") (window as unknown as { stage: Stage }).stage = s;
         // Phones can throw the graphics away in the background. The kick is already saved, so start clean.
         el.addEventListener("webglcontextlost", (e) => { if (!off) { e.preventDefault(); el.addEventListener("webglcontextrestored", () => location.reload(), { once: true }); } });
@@ -94,7 +102,8 @@ export default function Game() {
   const key = `${mode}/${yards}/${day}/${seed}/${prefs?.ball}/${prefs?.stadium}/${prefs?.foot}`;
   useEffect(() => {
     if (!ready || !prefs || flying) return;
-    stage.current?.set({ yards, angle, cond, stadium: prefs.stadium, ball: prefs.ball, foot: prefs.foot, scene });
+    const heat = mode === "practice" ? 0.25 : Math.min(1, spot ? 0.3 + run.n * 0.07 : 0.4 + streak * 0.02 + (yards - 20) / 120);
+    stage.current?.set({ heat, yards, angle, cond, stadium: prefs.stadium, ball: prefs.ball, foot: prefs.foot, scene });
     phase.current = "set";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands in for the conditions object
   }, [ready, key, flying]);
@@ -206,7 +215,10 @@ export default function Game() {
   return (
     <main className="game" onClickCapture={wakeAudio}>
       <canvas ref={canvas} role="img" aria-label={`Night stadium, ${yards}-yard field goal`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-      <div ref={edge} className="edge" aria-hidden="true" />
+      <div ref={meter} className="meter" aria-hidden="true" hidden={!ses || !!call}>
+        <p>Crowd <b /></p>
+        <div className="bars"><i /></div>
+      </div>
       <svg className="swipe" aria-hidden="true"><polyline ref={trail} /></svg>
 
       <header className={flying ? "quiet" : ""}>
@@ -267,7 +279,7 @@ export default function Game() {
       {panel === "locker" && prefs && ses && <Locker prefs={prefs} best={ses.player.best} change={change} onClose={() => setPanel(null)} />}
       {panel === "leaders" && ses && <Leaders online={ses.mode === "online"} onClose={() => setPanel(null)} />}
       {panel === "rules" && prefs && (
-        <Rules sound={prefs.sound} onSound={(sound) => { setSound(sound); change({ sound }); }} onClose={() => { if (!prefs.seen) change({ seen: true }); setPanel(null); }} />
+        <Rules shake={prefs.shake} onShake={(shake) => { if (stage.current) stage.current.shake = shake; change({ shake }); }} sound={prefs.sound} onSound={(sound) => { setSound(sound); change({ sound }); }} onClose={() => { if (!prefs.seen) change({ seen: true }); setPanel(null); }} />
       )}
     </main>
   );

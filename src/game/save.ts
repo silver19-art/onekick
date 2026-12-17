@@ -3,7 +3,7 @@ import { cleanInput, simulate, type KickInput } from "@/lib/physics";
 import { conditionsFor, dayKey, distanceFor, liveStreak } from "@/lib/rules";
 
 export type Session = { mode: "online" | "device"; day: number; player: Player; kick: Kick | null; stats: Stats | null };
-export type Prefs = { ball: string; stadium: string; sound: boolean; seen: boolean; foot: "right" | "left"; v?: number };
+export type Prefs = { ball: string; stadium: string; sound: boolean; seen: boolean; shake: boolean; foot: "right" | "left"; v?: number };
 
 const ME = "onekick:me", PENDING = "onekick:pending", PREFS = "onekick:prefs";
 const get = <T,>(k: string): T | null => { try { return JSON.parse(localStorage.getItem(k) ?? "null"); } catch { return null; } };
@@ -11,7 +11,7 @@ const put = (k: string, v: unknown) => { try { if (v === null) localStorage.remo
 
 const fresh: Player = { streak: 0, best: 0, lastDay: null, name: null, endless: 0 };
 export function loadPrefs(): Prefs {
-  const p = { ball: "leather", stadium: "primetime", sound: true, seen: false, foot: "right" as const, ...get<Prefs>(PREFS) };
+  const p = { ball: "leather", stadium: "primetime", sound: true, seen: false, shake: true, foot: "right" as const, ...get<Prefs>(PREFS) };
   // Hometown used to be the default: move those players to the new one once.
   if (p.v !== 2 && p.stadium === "hometown") p.stadium = "primetime";
   return { ...p, v: 2 };

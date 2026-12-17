@@ -39,8 +39,11 @@ export class Stage {
   private side = 1;
   private beatAt = 0;
   private cheer = 0;
-  onPulse: (amount: number) => void = () => {};
-  onBeat: (hard: boolean) => void = () => {};
+  onNoise: (level: number, db: number) => void = () => {};
+  onBeat: () => void = () => {};
+  shake = true;
+  private noise = 0.3;
+  private heat = 0.3;
   private raf = 0;
   private last = 0;
   private w = 1;
@@ -136,7 +139,7 @@ export class Stage {
   }
 
   /** Line everyone up for the snap. */
-  set(o: { yards: number; angle: number; cond: Conditions; stadium: string; ball: string; foot: "right" | "left"; scene: Scenario }) {
+  set(o: { heat: number; yards: number; angle: number; cond: Conditions; stadium: string; ball: string; foot: "right" | "left"; scene: Scenario }) {
     if (o.stadium !== this.stadium) {
       this.stadium = o.stadium;
       const look = LOOKS[o.stadium] ?? LOOKS.primetime;
@@ -168,6 +171,8 @@ export class Stage {
     this.paintNumber(o.yards);
     this.paintScore(o.scene);
     this.mood = "wait";
+    this.heat = o.heat;
+    this.noise = Math.min(this.noise, 0.38);
     this.setWeather();
     this.trail.forEach((s) => (s.material.opacity = 0));
     this.show!.stop();
@@ -325,21 +330,40 @@ export class Stage {
       p.needsUpdate = true;
     }
     this.show?.step(dt);
+    const k = this.rattle();
+    this.cam.position.x += k.x; this.cam.position.y += k.y; this.cam.rotation.x += k.pitch; this.cam.rotation.z += k.roll;
     this.gl.render(this.scene, this.cam);
+    this.cam.position.x -= k.x; this.cam.position.y -= k.y; this.cam.rotation.x -= k.pitch; this.cam.rotation.z -= k.roll;
+    if (k.x) this.cam.updateMatrixWorld();
   }
 
-  /** The whole stadium beats like a heart: slow before the snap, faster on the hold, loud on a make. Stays well under 3 flashes a second. */
+  /**
+   * Crowd noise, 0 to 1. It creeps up while you stand over the ball, surges on the snap, hushes in flight.
+   * Louder means more shake, more roar and a wobblier wind reading. `heat` is how big the moment is.
+   */
   private pulse(dt: number) {
-    const waiting = !this.flight, hold = this.play >= 0;
+    const m = this.mood, h = this.heat;
+    const want = m === "wait" ? 0.46 + 0.4 * h : m === "hold" ? 0.74 + 0.26 * h : m === "flight" ? 0.5 : m === "joy" ? 1 : 0.12;
+    const speed = m === "wait" ? 0.22 : m === "hold" ? 1.5 : m === "joy" ? 5 : 1.8;
+    this.noise += (want - this.noise) * Math.min(1, dt * speed);
+    const n = this.noise, t = this.clock.value;
     this.cheer = Math.max(0, this.cheer - dt);
-    this.beatAt += dt * (this.cheer > 0 ? 2.2 : hold ? 1.9 : 1.05);
-    if (this.beatAt >= 1) { this.beatAt %= 1; if (waiting) this.onBeat(hold); }
-    const b = Math.exp(-this.beatAt * 4.2), size = this.calm ? 0 : this.cheer > 0 ? 1 : waiting ? (hold ? 0.95 : 0.65) : 0.12;
-    this.gl.toneMappingExposure = 1.2 + size * (b * 0.34 - 0.09);
-    this.built?.pulse(this.calm ? 0.35 : size * b);
-    this.onPulse(this.calm ? 0 : size * b);
-    this.wave.value.set(this.beatAt * (hold || this.cheer > 0 ? 34 : 26), size * (1 - this.beatAt * 0.3));
-    if (this.cheer === 0) this.jump.value = !this.calm && waiting ? b * (hold ? 0.3 : 0.16) : 0;
+    this.beatAt += dt * (m === "hold" || m === "joy" ? 2.1 : 1.2 + n * 0.5);
+    if (this.beatAt >= 1) { this.beatAt %= 1; if (m === "hold") this.onBeat(); }
+    const b = Math.exp(-this.beatAt * 4.2);
+    this.wave.value.set(this.beatAt * 32, this.calm ? 0 : n * n * (1 - this.beatAt * 0.3));
+    this.jump.value = this.calm ? 0 : this.cheer > 0 ? 1 : n * n * (0.25 + b * 0.3);
+    this.built?.pulse(this.calm ? 0.3 : n * (0.35 + b * 0.5));
+    const level = Math.min(1, Math.max(0, n + (Math.sin(t * 7.3) + Math.sin(t * 12.1 + 1)) * 0.018));
+    this.onNoise(level, Math.round(76 + level * 46));
+  }
+
+  /** Camera rattle for this frame only. It never touches the aim, so a swipe always goes where it points. */
+  private rattle() {
+    const t = this.clock.value, over = Math.max(0, (this.noise - 0.42) / 0.58), thump = Math.exp(-this.beatAt * 6);
+    const a = !this.shake || this.calm || this.mood === "flight" ? 0 : over * over * (0.55 + thump * 0.75);
+    const w = (f: number, p: number) => Math.sin(t * f + p) * 0.6 + Math.sin(t * f * 1.73 + p * 2.1) * 0.4;
+    return { x: w(71, 0) * 0.05 * a, y: w(83, 2) * 0.045 * a, pitch: w(64, 4) * 0.0062 * a, roll: w(53, 1) * 0.0085 * a };
   }
 
   private setWeather() {
