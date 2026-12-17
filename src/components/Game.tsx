@@ -79,10 +79,10 @@ export default function Game() {
     return () => { document.removeEventListener("visibilitychange", look); clearInterval(t); };
   }, [ses, load]);
 
-  const key = `${mode}/${yards}/${day}/${prac.seed}/${prefs?.ball}/${prefs?.stadium}`;
+  const key = `${mode}/${yards}/${day}/${prac.seed}/${prefs?.ball}/${prefs?.stadium}/${prefs?.foot}`;
   useEffect(() => {
     if (!ready || !prefs || flying) return;
-    stage.current?.set({ yards, cond, stadium: prefs.stadium, ball: prefs.ball, scene });
+    stage.current?.set({ yards, cond, stadium: prefs.stadium, ball: prefs.ball, foot: prefs.foot, scene });
     phase.current = "set";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands in for the conditions object
   }, [ready, key, flying]);

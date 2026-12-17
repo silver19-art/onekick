@@ -122,7 +122,10 @@ export function Locker({ prefs, best, change, onClose }: { prefs: Prefs; best: n
       </div>
     </fieldset>
   );
-  return <Sheet title="Locker" onClose={onClose}><p className="lead">Your best streak opens these, and they stay open if you miss. They change the look, not the kick.</p>{set("Balls", BALLS, "ball")}{set("Stadiums", STADIUMS, "stadium")}</Sheet>;
+  return <Sheet title="Locker" onClose={onClose}><p className="lead">Your best streak opens these, and they stay open if you miss. They change the look, not the kick.</p><fieldset>
+      <legend>Kicking foot</legend>
+      <div className="tabs">{(["left", "right"] as const).map((f) => <button key={f} aria-pressed={prefs.foot === f} onClick={() => change({ foot: f })}>{f === "left" ? "Lefty" : "Righty"}</button>)}</div>
+    </fieldset>{set("Balls", BALLS, "ball")}{set("Stadiums", STADIUMS, "stadium")}</Sheet>;
 }
 
 export function Leaders({ online, onClose }: { online: boolean; onClose: () => void }) {

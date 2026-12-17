@@ -8,6 +8,8 @@ type Role = "block" | "rush" | "edge" | "hold" | "snap";
 type Pose = { lean: number; head: number; legL: number; kneeL: number; legR: number; kneeR: number; wide: number; armL: number; elbowL: number; armR: number; elbowR: number; out: number };
 const both = (lean: number, head: number, leg: number, knee: number, wide: number, arm: number, elbow: number, out = 0.15): Pose => ({ lean, head, legL: leg, kneeL: knee, legR: leg, kneeR: knee, wide, armL: arm, elbowL: elbow, armR: arm, elbowR: elbow, out });
 
+const mirror = (p: Pose): Pose => ({ ...p, legL: p.legR, legR: p.legL, kneeL: p.kneeR, kneeR: p.kneeL, armL: p.armR, armR: p.armL, elbowL: p.elbowR, elbowR: p.elbowL });
+
 const READY = both(0.95, -0.75, -1.15, 1.6, 0.22, -0.75, -0.75);
 const THREE_POINT: Pose = { ...both(1.2, -0.95, -1.35, 1.95, 0.2, -1.15, -0.05, 0.05), armL: -0.6, elbowL: -1 };
 const SNAPPER = both(1.4, -0.7, -1.05, 1.35, 0.38, -1.5, -0.05, 0.02);
@@ -36,6 +38,7 @@ export class Squad {
   private shade: THREE.InstancedMesh;
   private leg = new THREE.Group();
   private shin = new THREE.Group();
+  private hold = HOLDER;
   private after = -1;
   private blocked = false;
   private joy = false;
@@ -107,6 +110,15 @@ export class Squad {
     });
   }
 
+  /** A right-footed kicker has the holder on the right, and the other way round. */
+  setFoot(foot: "right" | "left") {
+    const s = foot === "right" ? 1 : -1, h = this.men.find((m) => m.role === "hold")!;
+    h.x = 0.92 * s;
+    h.root.rotation.y = -1.45 * s;
+    this.leg.position.x = 0.24 * s;
+    this.hold = s === 1 ? mirror(HOLDER) : HOLDER;
+  }
+
   lineUp() {
     this.after = -1;
     this.blocked = this.joy = false;
@@ -127,7 +139,7 @@ export class Squad {
       const { role, root } = m, theirs = role === "rush" || role === "edge", beat = this.t * 9 + m.lag * 6;
       let x = m.x, z = m.z, y = 0, want: Pose;
       const churn = (p: Pose, size: number): Pose => { const s = Math.sin(beat) * size; return { ...p, legL: p.legL - s, kneeL: p.kneeL + Math.max(0, s) * 0.9, legR: p.legR + s, kneeR: p.kneeR + Math.max(0, -s) * 0.9 }; };
-      if (role === "hold") want = HOLDER;
+      if (role === "hold") want = this.hold;
       else if (role === "snap") want = live && since > 0.22 ? churn(PUSH, 0.12) : live ? { ...SNAPPER, armL: -0.7, armR: -0.7 } : SNAPPER;
       else if (role === "block") want = live ? churn(PUSH, 0.16) : READY;
       else want = live ? churn(PUSH, 0.24) : role === "edge" ? { ...THREE_POINT, lean: 1.05 } : THREE_POINT;

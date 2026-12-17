@@ -44,6 +44,7 @@ export class Stage {
   /** Seconds since the snap, or -1 while everyone is set. */
   private play = -1;
   private cue: { hold(): void; late(): void } | null = null;
+  private side = 1;
   private beatAt = 0;
   private cheer = 0;
   onBeat: (hard: boolean) => void = () => {};
@@ -107,7 +108,7 @@ export class Stage {
   }
 
   /** Line everyone up for the snap. */
-  set(o: { yards: number; cond: Conditions; stadium: string; ball: string; scene: Scenario }) {
+  set(o: { yards: number; cond: Conditions; stadium: string; ball: string; foot: "right" | "left"; scene: Scenario }) {
     if (o.stadium !== this.stadium) {
       this.stadium = o.stadium;
       const look = LOOKS[o.stadium] ?? LOOKS.hometown;
@@ -121,6 +122,8 @@ export class Stage {
       );
       this.scene.add(this.squad.root);
     }
+    this.side = o.foot === "right" ? 1 : -1;
+    this.squad!.setFoot(o.foot);
     this.squad!.lineUp();
     this.play = -1;
     this.cue = null;
@@ -171,7 +174,7 @@ export class Stage {
   private carry(t: number) {
     const fly = THREE.MathUtils.clamp((t - 0.08) / 0.5, 0, 1), down = ease(THREE.MathUtils.clamp((t - 0.62) / 0.28, 0, 1));
     const y = 0.02 + Math.sin(fly * Math.PI) * 0.55 + fly * 0.5 * (1 - down);
-    this.place(-0.25 * fly * (1 - down), y, -6.1 * (1 - fly), 0);
+    this.place(0.25 * this.side * fly * (1 - down), y, -6.1 * (1 - fly), 0);
     this.ball.scale.setScalar(1.7 + 0.4 * fly);
     this.ball.rotation.set(-0.12 * down + (1 - down) * 1.35, 0, fly < 1 ? fly * 12 : 0);
   }
@@ -348,6 +351,7 @@ export class Stage {
       this.decal.position.set(0.55, 0.025, -3.55);
       this.scene.add(this.decal);
     }
+    this.decal.position.x = -0.55 * this.side;
     const m = this.decal.material as THREE.MeshBasicMaterial;
     m.map?.dispose();
     m.map = map;
