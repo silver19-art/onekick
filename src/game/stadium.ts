@@ -23,7 +23,7 @@ export const LOOKS: Record<string, Look> = {
 };
 
 export const ACROSS = 48.77, LONG = 109.73;
-const WIDE = 33, BACK = -13, CORNER = 17, NEAR = 92;
+const WIDE = 33, BACK = -13, CORNER = 17, FAR = LONG + 13;
 const DEEP = 0.82, RISE = 0.44, UPRISE = 0.6, GAP = 27;
 
 /* ---------- canvas helpers ---------- */
@@ -115,7 +115,10 @@ function outline(): P[] {
   const out: P[] = [];
   let s = 0;
   const add = (x: number, z: number, nx: number, nz: number) => { const p = out[out.length - 1]; if (p) s += Math.hypot(x - p.x, z - p.z); out.push({ x, z, nx, nz, s }); };
-  for (let z = NEAR; z > BACK + CORNER; z -= 3) add(WIDE, z, 1, 0);
+  // The far end zone gets its own stand and corners, so the bowl wraps all the way around like most NFL stadiums.
+  for (let x = 0; x < WIDE - CORNER; x += 2) add(x, FAR, 0, 1);
+  for (let i = 0; i <= 14; i++) { const a = (i / 14) * (Math.PI / 2); add(WIDE - CORNER + Math.sin(a) * CORNER, FAR - CORNER + Math.cos(a) * CORNER, Math.sin(a), Math.cos(a)); }
+  for (let z = FAR - CORNER - 3; z > BACK + CORNER; z -= 3) add(WIDE, z, 1, 0);
   for (let i = 0; i <= 14; i++) { const a = (i / 14) * (Math.PI / 2); add(WIDE - CORNER + Math.cos(a) * CORNER, BACK + CORNER - Math.sin(a) * CORNER, Math.cos(a), -Math.sin(a)); }
   const half = out.slice().reverse();
   for (let x = WIDE - CORNER - 2; x > -(WIDE - CORNER); x -= 2) add(x, BACK, 0, -1);
@@ -288,7 +291,9 @@ export function buildStadium(gl: THREE.WebGLRenderer, k: Look, kits: { home: Kit
 
   /* Stands */
   const path = outline(), middle = (p: P) => Math.abs(p.x) <= GAP && p.z <= BACK + 4 + CORNER * 0.5 && p.nz < -0.72;
-  const right = path.filter((p) => !middle(p) && p.x > 0), left = path.filter((p) => !middle(p) && p.x < 0);
+  const right = path.filter((p) => !middle(p) && p.x >= 0 && !Object.is(p.x, -0)), left = path.filter((p) => !middle(p) && p.x < 0);
+  // Close the bowl behind the kicker: the left run ends exactly where the right run begins.
+  left.push({ ...right[0], s: left[left.length - 1].s + Math.hypot(right[0].x - left[left.length - 1].x, right[0].z - left[left.length - 1].z) });
   const centre = path.filter(middle);
   centre.unshift(right[right.length - 1]);
   centre.push(left[0]);
