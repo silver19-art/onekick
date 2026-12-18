@@ -19,12 +19,12 @@ export function Moments({ list, stars, onPick, onClose }: { list: Moment[]; star
         {list.filter((m) => m.kind === kind).map((m) => (
           <li key={m.id}><button onClick={() => onPick(m)}>
             <span className="yd">{m.yards}<small>yd</small></span>
-            <span><b>{m.title}</b>{m.when}. {m.us < m.them ? `Down ${m.them - m.us}` : m.us === m.them ? "Tied" : "Up"}, {m.clock} left{weather(m) ? `. ${weather(m)}` : ""}.</span>
+            <span><b>{m.title}</b>{m.kicker}, {m.when}. {m.us < m.them ? `Down ${m.them - m.us}` : m.us === m.them ? "Tied" : "Up"}, {m.clock} left{weather(m) ? `. ${weather(m)}` : ""}.</span>
             <Stars n={stars[m.id] ?? 0} />
           </button></li>
         ))}
       </ul>
-      <p className="next">Teams and players are left unnamed on purpose.</p>
+      <p className="next">Teams are left unnamed on purpose.</p>
     </Sheet>
   );
 }
@@ -34,7 +34,7 @@ export function MomentBar({ m, said, onSnap, onList, onExit }: { m: Moment; said
     <div className="bench career moment">
       {said && <p className={`flash ${said.made ? "yes" : "no"}`} role="status"><b>{said.made ? (said.stars === 3 ? "Perfect!" : "It's good!") : "No good"} {said.made && <Stars n={said.stars} />}</b>{said.text}</p>}
       <p className="split"><b>{m.title}</b><span>{m.when}</span></p>
-      <p>{m.yards} yards. {m.stake}{weather(m) ? ` ${weather(m)[0].toUpperCase()}${weather(m).slice(1)}.` : ""}</p>
+      <p>{`You're ${m.kicker}. `}{m.yards} yards. {m.stake}{weather(m) ? ` ${weather(m)[0].toUpperCase()}${weather(m).slice(1)}.` : ""}</p>
       <p className="real"><b>What really happened:</b> {said ? m.real : "Make your kick to find out."}</p>
       <button className="main wide" onClick={onSnap}>{said ? "Try again" : "Snap the ball"}</button>
       <div className="row"><button onClick={onList}>All moments</button>{said && <ShareMoment m={m} said={said} />}<button onClick={onExit}>Exit</button></div>
@@ -44,6 +44,6 @@ export function MomentBar({ m, said, onSnap, onList, onExit }: { m: Moment; said
 
 function ShareMoment({ m, said }: { m: Moment; said: { made: boolean; stars: number } }) {
   const [w, say] = useState("");
-  const text = [`One Kick famous moments 🏈`, `${m.title} (${m.when}), ${m.yards} yards`, said.made ? `✅ Made it ${"★".repeat(said.stars)}${m.realMade ? "" : ". The real kicker missed."}` : `❌ Missed${m.realMade ? ". The real kicker made it." : ", just like the real one."}`, home()].filter(Boolean).join("\n");
+  const text = [`One Kick famous moments 🏈`, `${m.title}: ${m.kicker}, ${m.when}, ${m.yards} yards`, said.made ? `✅ Made it ${"★".repeat(said.stars)}${m.realMade ? "" : `. ${m.kicker} missed it.`}` : `❌ Missed${m.realMade ? `. ${m.kicker} made it.` : `, just like ${m.kicker}.`}`, home()].filter(Boolean).join("\n");
   return <button onClick={() => send(text, say)}>{w || "Share"}</button>;
 }
