@@ -247,11 +247,11 @@ export class Stage {
     this.aimAt.copy(this.cam.getWorldDirection(this.tmp).multiplyScalar(20).add(this.cam.position));
   }
 
-  private place(x: number, y: number, z: number, spin: number, yaw = 0, tip = 0) {
+  private place(x: number, y: number, z: number, spin: number, yaw = 0, tip = 0, near = 1) {
     const far = Math.max(0, -z);
-    this.ball.position.set(x, y + 0.28, z);
+    this.ball.position.set(x, y + 0.28 * near, z);
     this.ball.rotation.set(-0.12 - spin, Math.PI + yaw, tip);
-    this.ball.scale.setScalar(2.1 + far * 0.035);
+    this.ball.scale.setScalar(THREE.MathUtils.lerp(1.15, 2.1 + far * 0.035, near));
     this.shadow.position.set(x, 0.035, z);
     const s = 0.9 + y * 0.08 + far * 0.015;
     this.shadow.scale.set(s, s, 1);
@@ -404,7 +404,7 @@ export class Stage {
     const fl = this.flight;
     if (fl) {
       const { f, ev, said } = fl;
-      const close = f.crossAt > 0 && (f.hitPost || f.feet < 3.5);
+      const close = f.hitPost || (f.crossAt > 0 && f.feet < 3.5);
       const gap = (f.hitPost && f.doinkAt > 0 ? f.doinkAt : f.crossAt) - fl.t;
       const slow = !this.calm && close && gap < 0.42 && gap > -0.12 ? 0.28 : 1;
       fl.t += dt * slow;
@@ -431,7 +431,9 @@ export class Stage {
       const roll = bad === 2 ? t * 31 * Math.exp(-t * 0.9) : this.caught ? this.caught.t * 15 + (t - this.caught.t) * 2 : t * (bad ? 17 : 15);
       const yaw = bad === 2 ? Math.sin(t * 11) * 1.4 + t * 6 : bad ? Math.sin(t * 8.5) * Math.min(1, t * 1.5) * 0.45 : 0;
       const tip = bad === 2 ? t * 9 * Math.exp(-t * 0.6) : bad ? Math.cos(t * 6.3) * Math.min(1, t * 1.5) * 0.3 : 0;
-      this.place(x, y, z, roll, yaw, tip);
+      // Near the posts the ball shrinks back to its true size and height, so what you see touch the upright is what the physics hit.
+      const near = THREE.MathUtils.smoothstep(Math.hypot(x, z + this.yards * YARD), 4, 13);
+      this.place(x, y, z, roll, yaw, tip, near);
       // Trail the ball from behind and a little above, close enough to watch it turn over, with the posts kept in frame.
       if (!this.calm && f.reason !== "blocked") {
         const goal = -this.yards * YARD, k = Math.min(1, dt * 3.4);
@@ -450,9 +452,11 @@ export class Stage {
       const once = (k: string, when: number, go: () => void) => { if (when > 0 && fl.t >= when && !said.has(k)) { said.add(k); go(); } };
       once("doink", f.doinkAt, ev.doink);
       once("cross", f.crossAt, () => { this.refs?.call(f.made ? "good" : "no"); this.mood = f.made ? "joy" : "groan"; this.paintCall(f.made ? "It's good!" : f.reason === "short" ? "Short" : `Wide ${f.reason}`, `${this.yards} yards`, f.made); if (f.made) { this.cheer = 3; this.squad?.celebrate(); this.jump.value = 1; if (!this.calm) { this.show?.fire(this.h / 844 * this.gl.getPixelRatio() * (54 / this.cam.fov)); ev.fireworks(); } } ev.crossed(f); });
-      if (f.crossAt < 0) once("down", n / 60, () => { this.refs?.call("no"); this.mood = "groan"; this.paintCall(f.reason === "blocked" ? "Blocked" : "Short", `${this.yards} yards`, false); ev.crossed(f); });
+      // Off the upright and back into the field: the refs wave it off right after the doink instead of waiting for the ball to stop.
+      const bounced = f.crossAt < 0 && f.hitPost && f.doinkAt > 0;
+      if (f.crossAt < 0) once("down", bounced ? f.doinkAt + 0.55 : n / 60, () => { this.refs?.call("no"); this.mood = "groan"; this.paintCall(f.reason === "blocked" ? "Blocked" : bounced ? (f.reason === "short" ? "Off the crossbar" : `Off the ${f.reason} upright`) : "Short", `${this.yards} yards`, false); ev.crossed(f); });
       // Long enough to see the officials make the call, and the fireworks on a make.
-      once("done", (f.crossAt > 0 ? f.crossAt : n / 60) + (f.made && !this.calm ? 2.9 : 2.1), () => ev.done(f));
+      once("done", (f.crossAt > 0 ? f.crossAt : bounced ? Math.min(n / 60, f.doinkAt + 1.4) : n / 60) + (f.made && !this.calm ? 2.9 : 2.1), () => ev.done(f));
     }
     for (const s of this.trail) s.material.opacity = Math.max(0, s.material.opacity - dt * 0.9);
 

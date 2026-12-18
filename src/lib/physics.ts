@@ -65,7 +65,7 @@ export function simulate(raw: KickInput, yards: number, c: Conditions, angle = 0
   // Thin mountain air means less drag.
   const drag = 0.005 * (c.thin ? 0.8 : 1), bend = k.curve * 0.11;
   const path: number[] = [x, y, z];
-  let made = false, reason: Reason = "short", hitPost = false, crossAt = -1, doinkAt = -1, feet = 0, crossed = false, cool = 0;
+  let post = 0, made = false, reason: Reason = "short", hitPost = false, crossAt = -1, doinkAt = -1, feet = 0, crossed = false, cool = 0;
 
   for (let n = 1; n <= 240 * 7; n++) {
     // Wind eases in with height, so it is calmer at grass level.
@@ -86,7 +86,12 @@ export function simulate(raw: KickInput, yards: number, c: Conditions, angle = 0
         const dx = x - side * ca, dz = z - goal + side * sa, d = Math.sqrt(dx * dx + dz * dz);
         if (y > BAR && y < TOP && d < R && d > 0) {
           const nx = dx / d, nz = dz / d, vn = vx * nx + vz * nz;
-          if (vn < 0) { vx -= 1.55 * vn * nx; vz -= 1.55 * vn * nz; vx *= 0.8; vz *= 0.8; hitPost = true; doinkAt = n * DT; cool = 24; }
+          if (vn < 0) {
+            // A round steel upright: the ball loses most of its speed along the contact line and some of the rest, and caroms off.
+            vx -= 1.5 * vn * nx; vz -= 1.5 * vn * nz; vx *= 0.7; vz *= 0.7; vy *= 0.85;
+            if (!hitPost) doinkAt = n * DT;
+            hitPost = true; post = side; cool = 24;
+          }
         }
       }
       // Across and through, measured from the middle of the crossbar
@@ -94,7 +99,7 @@ export function simulate(raw: KickInput, yards: number, c: Conditions, angle = 0
       const dy = y - (BAR - POST_R), d = Math.sqrt(dy * dy + thru * thru);
       if (Math.abs(across) < HALF && d < R && d > 0) {
         const ny = dy / d, nt = thru / d, vn = vy * ny + (vx * sa + vz * ca) * nt;
-        if (vn < 0) { vy -= 1.6 * vn * ny; vx -= 1.6 * vn * nt * sa; vz -= 1.6 * vn * nt * ca; hitPost = true; doinkAt = n * DT; cool = 24; }
+        if (vn < 0) { vy -= 1.6 * vn * ny; vx -= 1.6 * vn * nt * sa; vz -= 1.6 * vn * nt * ca; if (!hitPost) doinkAt = n * DT; hitPost = true; cool = 24; }
       }
     }
 
@@ -116,7 +121,7 @@ export function simulate(raw: KickInput, yards: number, c: Conditions, angle = 0
     if (!crossed && y <= 0.13 && vx * vx + vz * vz < 1) break;
   }
   if (!made && hitPost && !crossed) {
-    reason = Math.abs(x) < HALF * 0.8 ? "short" : x < 0 ? "left" : "right";
+    reason = post < 0 ? "left" : post > 0 ? "right" : "short";
     feet = 0;
   }
   return { made, reason, hitPost, feet: Math.max(0, feet), path, crossAt, doinkAt };

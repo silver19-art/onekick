@@ -115,7 +115,7 @@ export const sfx = {
   snap() { play("pads", 0.5, { delay: 0.1, rate: vary(0.1) }); },
   kick() { play("kick", 1, { rate: vary(0.06) }); },
   block() { play("pads", 0.95, { rate: 0.9 }); },
-  doink() { play("doink", 0.85, { rate: vary(0.05) }); },
+  doink() { play("doink", 1.35, { rate: vary(0.05) }); },
   whistle() { play("whistle", 0.4, { delay: 0.15 }); },
   fireworks(times: number[]) { for (const at of times) play("firework", 0.4 + Math.random() * 0.15, { delay: at, rate: vary(0.3) }); },
   good() { play("cheer", 0.95); },
