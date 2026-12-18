@@ -28,6 +28,8 @@ const HANDS_UP = both(-0.06, -0.3, -0.05, 0.12, 0.14, -2.95, -0.1, 0.35);
 const STANCE = both(0.5, -0.45, -0.55, 0.8, 0.14, -0.35, -1.0, 0.12);
 const LB_SET = both(0.42, -0.35, -0.5, 0.75, 0.22, -0.55, -1.2, 0.25);
 const QB_SET: Pose = { ...STAND, lean: 0.12, armL: -0.7, elbowL: -1.2, armR: -0.7, elbowR: -1.25 };
+/** Laid out on the turf: legs trailing, arms reaching forward to break the fall. */
+const FALLEN = both(0.15, -0.6, 0.35, 0.5, 0.12, -2.6, -0.3, 0.35);
 const DOWN = both(1.35, -0.45, -1.25, 2.05, 0.28, -1.35, -0.4, 0.3);
 const runPose = (ph: number, amt: number, lean = 0.3): Pose => {
   const r = Math.sin(ph) * amt;
@@ -35,7 +37,7 @@ const runPose = (ph: number, amt: number, lean = 0.3): Pose => {
 };
 
 type Man = {
-  role: Role; x: number; z: number; lag: number; ph: number; yaw: number; px: number; pz: number; slot: number; team: Team; pose: Pose;
+  role: Role; x: number; z: number; lag: number; ph: number; yaw: number; px: number; pz: number; fall: number; slot: number; team: Team; pose: Pose;
   root: THREE.Object3D; hips: THREE.Object3D; torso: THREE.Object3D; head: THREE.Object3D;
   arms: [THREE.Object3D, THREE.Object3D]; elbows: [THREE.Object3D, THREE.Object3D];
   legs: [THREE.Object3D, THREE.Object3D]; knees: [THREE.Object3D, THREE.Object3D];
@@ -135,7 +137,7 @@ export class Squad {
       team.neck.setColorAt(slot, tone);
       for (let i = 0; i < 2; i++) { team.arm.setColorAt(slot * 2 + i, tone); team.hand.setColorAt(slot * 2 + i, tone); team.glove.setColorAt(slot * 2 + i, role === "hold" ? tone : white); }
       this.root.add(root);
-      this.men.push({ role, x, z, lag: r(), ph: r() * 6, yaw: root.rotation.y, px: x, pz: z, slot, team, pose: { ...READY }, root, hips, torso, head, arms, elbows, legs, knees });
+      this.men.push({ role, x, z, lag: r(), ph: r() * 6, fall: 0, yaw: root.rotation.y, px: x, pz: z, slot, team, pose: { ...READY }, root, hips, torso, head, arms, elbows, legs, knees });
     });
   }
 
@@ -173,7 +175,8 @@ export class Squad {
     if (a === "catch") return { ...runPose(m.ph, Math.max(0.35, amt) * 0.8), armL: -2.5, elbowL: -0.35, armR: -2.4, elbowR: -0.4, head: -0.5 };
     if (a === "throw") return { ...QB_SET, lean: 0.05, armR: -2.75, elbowR: -1.35, armL: -1.2, elbowL: -0.6 };
     if (a === "hand") return { ...QB_SET, armL: -1.35, elbowL: -0.3, armR: -1.3, elbowR: -0.35, lean: 0.3 };
-    if (a === "down") return DOWN;
+    if (a === "wrap") return { ...runPose(m.ph, Math.max(0.5, amt), 0.6), armL: -1.55, elbowL: -0.5, armR: -1.55, elbowR: -0.5, out: 0.3, head: -0.1 };
+    if (a === "down") return m.fall > 0 ? FALLEN : DOWN;
     return STAND;
   }
 
@@ -201,6 +204,8 @@ export class Squad {
         let dy = turn - m.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         m.yaw += dt === 0 ? dy : dy * Math.min(1, dt * 9);
         root.rotation.y = m.yaw;
+        // A tackled runner and his tackler fall forward onto the turf instead of sitting down.
+        m.fall = at.fall ?? 0;
         want = this.act(at.act, m, mine, amt, churn);
       } else {
       if (role === "hold" && this.qb && !d) { want = since > 0.35 && since < 1.4 ? { ...STAND, armR: -2.6, elbowR: -1.2, lean: 0.15 } : STAND; x = 0; z = -1.9; root.rotation.y = Math.PI; }
@@ -232,6 +237,8 @@ export class Squad {
       const p = m.pose;
       for (const k of Object.keys(p) as (keyof Pose)[]) p[k] += (want[k] - p[k]) * (role === "snap" && live && since < 0.34 && dt > 0 ? 1 - Math.exp(-dt * 26) : ease);
       root.position.set(x, y, z + this.shift);
+      root.rotation.order = "YXZ";
+      root.rotation.x = this.drive ? m.fall * 1.42 : 0;
       m.torso.rotation.x = p.lean;
       m.head.rotation.x = p.head;
       [p.legL, p.legR].forEach((a, i) => { m.legs[i].rotation.set(a, 0, (i ? -1 : 1) * p.wide); m.knees[i].rotation.x = i ? p.kneeR : p.kneeL; });

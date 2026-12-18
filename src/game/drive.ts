@@ -5,8 +5,9 @@
  * in the squad's local frame: the line of scrimmage is at z = LOS and downfield is -z.
  */
 export const LOS = -6.4;
-export type Act = "set" | "block" | "rush" | "run" | "carry" | "catch" | "throw" | "hand" | "drop" | "down" | "stand";
-export type At = { x: number; z: number; act: Act };
+export type Act = "set" | "block" | "rush" | "run" | "carry" | "catch" | "throw" | "hand" | "drop" | "down" | "stand" | "wrap";
+/** fall: 0 standing, 1 flat on the turf (ball carrier and tackler only). */
+export type At = { x: number; z: number; act: Act; fall?: number };
 export type Play = {
   kind: "pass" | "run";
   /** Yards gained, in metres. */
@@ -61,8 +62,17 @@ export function spot(team: "o" | "d", n: number, t: number, p: Play): At {
   if (t < 0) return { x, z, act: "set" };
   const over = t > p.endAt + 0.6, tt = Math.min(t, p.endAt + 0.6);
   const at = team === "o" ? ours(n, tt, p, x, z) : theirs(n, tt, p, x, z);
-  if (over && at.act !== "down") at.act = "stand";
-  if (t > p.endAt + 1.5 && at.act === "down") at.act = "stand";
+  const pile = (team === "o" && n === p.target) || (team === "d" && n === p.tackler);
+  if (pile) {
+    // The tackle: contact, both go to the turf together (driven a step forward), stay down, then get up.
+    const k = t - p.endAt;
+    if (k >= 0) {
+      const drop = Math.min(1, k / 0.42), up = Math.max(0, Math.min(1, (k - 1.7) / 0.55));
+      const fall = drop * drop * (1 - up);
+      at.fall = fall;
+      at.act = up > 0.6 ? "stand" : "down";
+    } else if (team === "d" && k > -0.35) at.act = "wrap";
+  } else if (over) at.act = "stand";
   return at;
 }
 
@@ -111,9 +121,9 @@ function theirs(n: number, t: number, p: Play, x: number, z: number): At {
     const start = pass ? cover(n, Math.min(t, p.catchAt), p, x, z) : { x, z };
     if (t <= pursue && pass) return { ...start, act: "run" };
     const t0 = pass ? p.catchAt : 0.3, u = go((t - t0) / (p.endAt - t0));
-    if (t >= p.endAt) return { x: E.x + 0.35, z: E.z - 0.7, act: "down" };
+    if (t >= p.endAt) return { x: E.x + 0.25, z: E.z - 0.55, act: "down" };
     const s = pass ? cover(n, p.catchAt, p, x, z) : { x, z };
-    return { x: mix(s.x, E.x + 0.35, u), z: mix(s.z, E.z - 0.7, u), act: "run" };
+    return { x: mix(s.x, E.x + 0.25, u), z: mix(s.z, E.z - 0.55, u), act: "run" };
   }
   if (DL.includes(n)) {
     if (pass) return { x, z: z + 1.3 * go(t / 0.8), act: "rush" };

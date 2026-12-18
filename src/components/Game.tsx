@@ -310,7 +310,7 @@ export default function Game() {
   const back = () => { setTip(""); setMode("daily"); if (ses?.kick) setPanel("result"); };
 
   return (
-    <main className="game" onClickCapture={wakeAudio}>
+    <main className={`game${side?.net ? " at-net" : ""}`} onClickCapture={wakeAudio}>
       <canvas ref={canvas} role="img" aria-label={`Night stadium, ${yards}-yard field goal`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
       <div ref={meter} className="meter" aria-hidden="true" hidden={!ses || !!call}>
         <p>Crowd <b /></p>
@@ -350,17 +350,15 @@ export default function Game() {
           {done && <><div className="row duo"><button className="main" onClick={toCareer}>Career mode</button><button className="main" onClick={endless}>Endless</button></div><div className="pair"><button className="plain" onClick={openMoments}>Famous moments</button><button className="plain" onClick={() => setPanel("result")}>See today&apos;s kick</button></div></>}
           {side && (
             side.net
-              ? <div className="bench career sideline atnet" role="status">
-                  <p className="split"><b>At the net</b><span>Warm-ups {side.warm}/3</span></p>
-                  <p className="real">{side.word || "Swipe up anywhere below to kick into the net."}</p>
-                  <div className="row"><button onClick={() => { stage.current?.face("field"); setBench((b) => b && { ...b, net: false, word: "" }); }}>Watch the drive</button><button onClick={skipBench}>Skip to the kick</button></div>
+              ? <div className="bench sidebar atnet" role="status">
+                  <div><b>At the net · {side.warm}/3</b><small>{side.word || "Swipe up to kick"}</small></div>
+                  <button onClick={() => { stage.current?.face("field"); setBench((b) => b && { ...b, net: false, word: "" }); }}>Watch</button>
+                  <button className="main" onClick={skipBench}>Kick</button>
                 </div>
-              : <div className="bench career sideline" role="status">
-                  <p className="split"><b>On the sideline</b><span>Warm-ups {side.warm}/3</span></p>
-                  <p>{side.call}</p>
-                  <p className="real">{side.word || "Drag to look around, or go to the net to warm up your leg."}</p>
-                  <div className="row"><button onClick={() => { stage.current?.face("net"); setBench((b) => b && { ...b, net: true, word: "" }); }}>Go to the net</button><button onClick={() => stage.current?.face("field")}>Watch the drive</button></div>
-                  <button className="main wide" onClick={skipBench}>Skip to the kick</button>
+              : <div className="bench sidebar" role="status">
+                  <div><b>{side.call}</b><small>{side.word || `Warm-ups ${side.warm}/3. Drag to look around.`}</small></div>
+                  <button onClick={() => { stage.current?.face("net"); setBench((b) => b && { ...b, net: true, word: "" }); }}>Net</button>
+                  <button className="main" onClick={skipBench}>Kick</button>
                 </div>
           )}
           {!side && mode === "career" && career && moment && (playing

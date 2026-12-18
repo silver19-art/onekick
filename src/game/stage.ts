@@ -262,6 +262,7 @@ export class Stage {
   }
 
   /* ---------- the sideline: watch the drive, warm up into the net ---------- */
+  private sideFov = 60;
   private sl: { t: number; i: number; lines: number[]; calls: string[]; yaw: number; pitch: number; to: THREE.Vector3; from: THREE.Vector3; ev: { play(i: number): void; done(): void }; warm: THREE.Object3D; net: THREE.Group; shot: { t: number; dx: number; up: number } | null; spin: number; follow: boolean; goal: { yaw: number; pitch: number } | null } | null = null;
   private static PLAY = 6.5;
   private line(l: number) { return -this.yards * YARD + (10 + l) * YARD; }
@@ -383,11 +384,15 @@ export class Stage {
       back.position.z = -1.07 - Math.max(0, Math.sin(Math.min(1, Math.max(0, k - F) / 0.5) * Math.PI)) * 0.22 * Math.exp(-Math.max(0, k - F) * 3);
     }
     // Until you look somewhere yourself, your eyes follow the ball.
-    if (s.follow) { const b = this.ball.position, c0 = this.camAt(); s.yaw += (Math.atan2(-(b.x - c0.x), -(b.z - c0.z)) - s.yaw) * Math.min(1, dt * 2.5); s.pitch += (-0.1 - s.pitch) * Math.min(1, dt * 2); }
+    if (s.follow) { const b = this.ball.position, c0 = this.camAt(); s.yaw += (Math.atan2(-(b.x - c0.x), -(b.z - c0.z)) - s.yaw) * Math.min(1, dt * 2.5); s.pitch += (Math.atan2(0.9 - c0.y, Math.max(3, Math.hypot(b.x - c0.x, b.z - c0.z))) - s.pitch) * Math.min(1, dt * 2); }
     else if (s.goal) { s.yaw += (s.goal.yaw - s.yaw) * Math.min(1, dt * 5); s.pitch += (s.goal.pitch - s.pitch) * Math.min(1, dt * 5); }
     const c = this.camAt();
     this.cam.rotation.order = "YXZ";
-    this.cam.fov = 60; this.cam.updateProjectionMatrix();
+    // Following the drive, zoom like a sideline TV camera so the players fill the frame; at the net or looking around, a normal view.
+    const b = this.ball.position, far = Math.hypot(b.x - c.x, b.z - c.z);
+    const want = s.follow ? THREE.MathUtils.clamp(2 * Math.atan(8 / Math.max(1, far)) * 180 / Math.PI, 26, 60) : 60;
+    this.sideFov += (want - this.sideFov) * Math.min(1, dt * 2.5);
+    this.cam.fov = this.sideFov; this.cam.updateProjectionMatrix();
     this.cam.position.copy(c);
     this.cam.rotation.set(s.pitch, s.yaw, 0);
     this.cam.updateMatrixWorld();
