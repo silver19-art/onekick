@@ -10,6 +10,7 @@ import { driveTo, count, legacy, nextKick, proYears, settle, teamOf, tune, type 
 import { MOMENTS, sceneOf, starsFor, type Moment as Famous } from "@/lib/moments";
 import { MomentBar, Moments } from "./Moments";
 import { Modes } from "./Sheets";
+import { Install, shouldTip } from "./Install";
 import { CareerBar, CareerSheet, StartCareer } from "./Career";
 import { Leaders, Locker, Over, Result, Rules, Wind } from "./Sheets";
 
@@ -19,7 +20,7 @@ type Spot = keyof typeof SPOTS;
 const SPOT_NAMES: Record<Spot, string> = { wideL: "Far left", left: "Left hash", middle: "Middle", right: "Right hash", wideR: "Far right" };
 const CALM = { sky: "clear" as const, windX: 0, windZ: 0 };
 type Mode = "loading" | "failed" | "daily" | "practice" | "endless" | "career" | "moment";
-type Panel = null | "result" | "over" | "locker" | "leaders" | "rules" | "career" | "moments" | "modes";
+type Panel = null | "result" | "over" | "locker" | "leaders" | "rules" | "career" | "moments" | "modes" | "install";
 
 export default function Game() {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -88,6 +89,8 @@ export default function Game() {
       if (off) return;
       setPrefs(p);
       if (!p.seen) setPanel("rules");
+      // On a phone in the browser, suggest adding it to the Home Screen once the page has settled.
+      else if (shouldTip()) setTimeout(() => { if (!off) setPanel((x) => x ?? "install"); }, 1800);
       try {
         const s = new Stage(el);
         stage.current = s;
@@ -390,6 +393,7 @@ export default function Game() {
         </footer>
       )}
 
+      {panel === "install" && <Install onClose={() => setPanel(null)} />}
       {panel === "result" && ses?.kick && <Result ses={ses} unsaved={unsaved} fresh={fresh} onName={(name) => setSes({ ...ses, player: { ...ses.player, name } })} onEndless={endless} onCareer={toCareer} onLocker={() => setPanel("locker")} onClose={() => setPanel(null)} onLeaders={() => setPanel("leaders")} />}
       {panel === "over" && ended && ses && <Over {...ended} best={Math.max(ses.player.endless, ended.made)} ses={ses} onName={(name) => setSes({ ...ses, player: { ...ses.player, name } })} onAgain={endless} onBack={() => { setPanel(null); setTip(""); setMode("daily"); }} />}
       {panel === "career" && !career && <StartCareer onClose={() => setPanel(null)} onStart={(c) => { saveCareer(c); setCareer(c); setLast(null); setMode("career"); setPanel(null); }} />}
@@ -399,7 +403,7 @@ export default function Game() {
       {panel === "locker" && prefs && ses && <Locker prefs={prefs} best={ses.player.best} change={change} onClose={() => setPanel(null)} />}
       {panel === "leaders" && ses && <Leaders online={ses.mode === "online"} onClose={() => setPanel(null)} />}
       {panel === "rules" && prefs && (
-        <Rules shake={prefs.shake} onShake={(shake) => { if (stage.current) stage.current.shake = shake; change({ shake }); }} sound={prefs.sound} onSound={(sound) => { setSound(sound); change({ sound }); }} onClose={() => { if (!prefs.seen) change({ seen: true }); setPanel(null); }} />
+        <Rules shake={prefs.shake} onShake={(shake) => { if (stage.current) stage.current.shake = shake; change({ shake }); }} sound={prefs.sound} onSound={(sound) => { setSound(sound); change({ sound }); }} onClose={() => { const first = !prefs.seen; if (first) change({ seen: true }); setPanel(first && shouldTip() ? "install" : null); }} />
       )}
     </main>
   );

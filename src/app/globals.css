@@ -195,3 +195,6 @@ legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 /* At the sideline net the card moves to the top so the whole lower screen is free to swipe. */
 .bench.sideline.atnet { position: fixed; top: calc(env(safe-area-inset-top) + 64px); left: 50%; transform: translateX(-50%); width: min(400px, calc(100% - 24px)); }
 .bench.sideline.atnet .row button { flex: 1; }
+/* Home Screen tip */
+.sheet .steps { margin: 0; padding-left: 1.3em; display: grid; gap: 8px; }
+.sheet .steps li { padding-left: 2px; }
