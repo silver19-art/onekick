@@ -35,6 +35,15 @@ export default function Game() {
   const [ses, setSes] = useState<Session | null>(null);
   const [mode, setMode] = useState<Mode>("loading");
   const [panel, setPanel] = useState<Panel>(null);
+  // Suggest adding One Kick to the Home Screen only once today's kick is done and its result has been closed,
+  // never in the way of the kick itself.
+  const tipped = useRef(false);
+  const kicked = !!ses?.kick;
+  useEffect(() => {
+    if (tipped.current || panel !== null || mode !== "daily" || !kicked || !shouldTip()) return;
+    const id = setTimeout(() => { tipped.current = true; setPanel((x) => x ?? "install"); }, 1500);
+    return () => clearTimeout(id);
+  }, [panel, mode, kicked]);
   const [flying, setFlying] = useState(false);
   const phase = useRef<"set" | "snap" | "hold">("set");
   const [call, setCall] = useState("");
@@ -89,8 +98,6 @@ export default function Game() {
       if (off) return;
       setPrefs(p);
       if (!p.seen) setPanel("rules");
-      // On a phone in the browser, suggest adding it to the Home Screen once the page has settled.
-      else if (shouldTip()) setTimeout(() => { if (!off) setPanel((x) => x ?? "install"); }, 1800);
       try {
         const s = new Stage(el);
         stage.current = s;
@@ -401,7 +408,7 @@ export default function Game() {
       {panel === "locker" && prefs && ses && <Locker prefs={prefs} best={ses.player.best} change={change} onClose={() => setPanel(null)} />}
       {panel === "leaders" && ses && <Leaders online={ses.mode === "online"} onClose={() => setPanel(null)} />}
       {panel === "rules" && prefs && (
-        <Rules shake={prefs.shake} onShake={(shake) => { if (stage.current) stage.current.shake = shake; change({ shake }); }} sound={prefs.sound} onSound={(sound) => { setSound(sound); change({ sound }); }} onClose={() => { const first = !prefs.seen; if (first) change({ seen: true }); setPanel(first && shouldTip() ? "install" : null); }} />
+        <Rules shake={prefs.shake} onShake={(shake) => { if (stage.current) stage.current.shake = shake; change({ shake }); }} sound={prefs.sound} onSound={(sound) => { setSound(sound); change({ sound }); }} onClose={() => { if (!prefs.seen) change({ seen: true }); setPanel(null); }} />
       )}
     </main>
   );
