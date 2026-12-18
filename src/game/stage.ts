@@ -289,13 +289,13 @@ export class Stage {
     const back = panel(W, H * 0.82, P(0, 0.41, 1));
     for (const x of [-1, 1]) panel(D, H * 0.9, P(x, 0.45, 0.5), Math.PI / 2);
     panel(W, Math.hypot(D, H * 0.18), P(0, 0.91, 0.5), 0, -Math.PI / 2 + Math.atan2(H * 0.18, D));
-    // A spring-arm kicking holder (arm on the far side, out of the kicker's way), the kind kickers use on the sideline without a teammate: a rubber base with a
+    // A spring-arm kicking holder: the arm comes up beside the ball, on the side a holder's hand would be, the kind kickers use on the sideline without a teammate: a rubber base with a
     // thin steel arm whose pad rests on the top of the ball, so it stands up on its own.
     const holder = new THREE.Group(), rubber = new THREE.MeshStandardMaterial({ color: "#16181d", roughness: 0.9 }), orange = new THREE.MeshStandardMaterial({ color: "#f26a1b", roughness: 0.6 });
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.022, 0.3), rubber); base.position.y = 0.011; holder.add(base);
     const tee = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.08), orange); tee.position.set(0, 0.036, 0); holder.add(tee);
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.36, 8), steel); arm.position.set(0, 0.19, -0.13); arm.rotation.x = 0.16; holder.add(arm);
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.07), orange); cap.position.set(0, 0.36, -0.085); cap.rotation.x = -0.5; holder.add(cap);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 8), steel); const hs = this.side || 1; arm.position.set(hs * 0.17, 0.16, 0); holder.add(arm);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.07), orange); cap.position.set(hs * 0.11, 0.3, 0); cap.rotation.z = hs * -0.35; cap.scale.set(2.4, 1.1, 0.7); holder.add(cap);
     holder.position.set(0, 0, SPOT); net.add(holder);
     // Balls already kicked lie in the bottom of the net.
     const pile = new THREE.Group(); net.add(pile);
