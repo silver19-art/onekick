@@ -267,7 +267,7 @@ export default function Game() {
     if (side) {
       const s = stage.current;
       if (!s) return;
-      if (!side.net) { if (s.facingNet) setBench((b) => b && { ...b, net: true }); return; }
+      if (!side.net) { if (s.facingNet) { s.face("net"); setBench((b) => b && { ...b, net: true }); } return; }
       const k = p.length > 1 ? readSwipe(p, canvas.current!.clientHeight) : null;
       if (!k) { if (p.length > 3) setBench((b) => b && { ...b, word: "Swipe up through the ball." }); return; }
       const res = s.netKick(k);

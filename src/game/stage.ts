@@ -16,8 +16,8 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 type Side = { id: string; color: string; trim: string };
 export type StageEvents = { doink(): void; fireworks(): void; crossed(f: Flight): void; done(f: Flight): void };
 
-/** Metres from the front of the sideline net to the kicking holder: about six yards. */
-const SPOT = 5.6;
+/** Metres from the front of the sideline net to the kicking holder: about three and a half yards. */
+const SPOT = 3.2;
 export class Stage {
   private gl: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -297,9 +297,6 @@ export class Stage {
     const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.3, 8), steel); const hs = this.side || 1; arm.position.set(hs * 0.17, 0.16, 0); holder.add(arm);
     const cap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.07), orange); cap.position.set(hs * 0.11, 0.3, 0); cap.rotation.z = hs * -0.35; cap.scale.set(2.4, 1.1, 0.7); holder.add(cap);
     holder.position.set(0, 0, SPOT); net.add(holder);
-    // Balls already kicked lie in the bottom of the net.
-    const pile = new THREE.Group(); net.add(pile);
-    net.userData.pile = pile;
     net.position.set(c.x, 0, c.z - 1.7 - SPOT);
     net.userData.back = back;
     this.scene.add(net, warm);
@@ -339,7 +336,7 @@ export class Stage {
   /** Drag to look around. */
   lookAround(dx: number, dy: number) {
     const s = this.sl;
-    if (!s) return;
+    if (!s || (s.goal && !s.follow)) return;
     s.follow = false; s.goal = null;
     s.yaw = THREE.MathUtils.clamp(s.yaw + dx * 0.0045, -2.9, 1.2);
     s.pitch = THREE.MathUtils.clamp(s.pitch + dy * 0.003, -0.55, 0.35);
@@ -372,17 +369,14 @@ export class Stage {
       if (since >= d.endAt && since - dt < d.endAt) this.cheer = 0.6;
       if (into >= P) { s.i++; this.snapAt(s.i); s.ev.play(s.i); }
     } else if (into > 2.2) { const ev = s.ev; this.leaveSideline(); ev.done(); return; }
-    // Warm-up ball: off the holder, into the back of the net about six yards away, then it drops into the pile
-    // and a new ball is set in the holder.
+    // Warm-up ball: off the holder, into the back of the net, it drops and is cleared away, and a new ball is set in the holder.
     if (s.shot) {
       const k = (s.shot.t += dt), w = s.warm, n = s.net.position, F = 0.34;
-      const back = s.net.userData.back as THREE.Mesh, pile = s.net.userData.pile as THREE.Group;
+      const back = s.net.userData.back as THREE.Mesh;
       if (k < F) { const u = k / F; w.position.set(n.x + s.shot.dx * u, 0.2 + s.shot.up * u + Math.sin(u * Math.PI) * 0.35, n.z + SPOT - (SPOT + 0.85) * u); w.rotation.x -= dt * 34; w.scale.setScalar(1.15); }
-      else if (k < 0.9) { w.position.y = Math.max(0.13, w.position.y - dt * 3.4); w.position.z = n.z - 0.85; w.rotation.x -= dt * 4; }
+      else if (k < 0.9) { w.position.y = Math.max(0.13, w.position.y - dt * 3.4); w.position.z = n.z - 0.85; w.rotation.x -= dt * 4; if (k > 0.7) w.scale.setScalar(1.15 * Math.max(0.01, (0.9 - k) / 0.2)); }
       else if (s.shot.t - dt < 0.9) {
-        // Leave it lying in the net (up to six), and set up the next one.
-        const rest = w.clone(); rest.position.set(w.position.x - n.x, 0.13, -0.6 - Math.random() * 0.35); rest.rotation.set(Math.PI / 2, Math.random() * 3, 0); pile.add(rest);
-        if (pile.children.length > 6) pile.remove(pile.children[0]);
+        // The kicked ball is gone; the next one is set in the holder.
         this.restWarm(0.01);
       } else if (k < 1.15) { const u = (k - 0.9) / 0.25; w.scale.setScalar(1.15 * Math.min(1, 0.01 + u * 1.1)); }
       else { s.shot = null; this.restWarm(); }
