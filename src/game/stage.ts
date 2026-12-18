@@ -16,6 +16,8 @@ const ease = (t: number) => t * t * (3 - 2 * t);
 type Side = { id: string; color: string; trim: string };
 export type StageEvents = { doink(): void; fireworks(): void; crossed(f: Flight): void; done(f: Flight): void };
 
+/** Metres from the front of the sideline net to the kicking holder: about six yards. */
+const SPOT = 5.6;
 export class Stage {
   private gl: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -287,9 +289,18 @@ export class Stage {
     const back = panel(W, H * 0.82, P(0, 0.41, 1));
     for (const x of [-1, 1]) panel(D, H * 0.9, P(x, 0.45, 0.5), Math.PI / 2);
     panel(W, Math.hypot(D, H * 0.18), P(0, 0.91, 0.5), 0, -Math.PI / 2 + Math.atan2(H * 0.18, D));
-    const block = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.14), new THREE.MeshStandardMaterial({ color: "#1d1f25", roughness: 0.8 }));
-    block.position.set(0, 0.025, 2.7); net.add(block);
-    net.position.set(c.x - 0.3, 0, c.z - 3.4);
+    // A spring-arm kicking holder (arm on the far side, out of the kicker's way), the kind kickers use on the sideline without a teammate: a rubber base with a
+    // thin steel arm whose pad rests on the top of the ball, so it stands up on its own.
+    const holder = new THREE.Group(), rubber = new THREE.MeshStandardMaterial({ color: "#16181d", roughness: 0.9 }), orange = new THREE.MeshStandardMaterial({ color: "#f26a1b", roughness: 0.6 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.022, 0.3), rubber); base.position.y = 0.011; holder.add(base);
+    const tee = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.08), orange); tee.position.set(0, 0.036, 0); holder.add(tee);
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.36, 8), steel); arm.position.set(0, 0.19, -0.13); arm.rotation.x = 0.16; holder.add(arm);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.07), orange); cap.position.set(0, 0.36, -0.085); cap.rotation.x = -0.5; holder.add(cap);
+    holder.position.set(0, 0, SPOT); net.add(holder);
+    // Balls already kicked lie in the bottom of the net.
+    const pile = new THREE.Group(); net.add(pile);
+    net.userData.pile = pile;
+    net.position.set(c.x, 0, c.z - 1.7 - SPOT);
     net.userData.back = back;
     this.scene.add(net, warm);
     this.squad!.qb = false;
@@ -298,7 +309,8 @@ export class Stage {
     this.snapAt(0);
     ev.play(0);
   }
-  private restWarm() { const s = this.sl!; s.warm.position.set(s.net.position.x, 0.2, s.net.position.z + 2.7); s.warm.rotation.set(-0.2, 0, 0); s.warm.scale.setScalar(1); }
+  /** A fresh ball stood up in the holder. */
+  private restWarm(pop = 1) { const s = this.sl!; s.warm.position.set(s.net.position.x, 0.2, s.net.position.z + SPOT); s.warm.rotation.set(-0.12, 0, 0); s.warm.scale.setScalar(1.15 * pop); s.warm.visible = true; }
   private snapAt(i: number) {
     const s = this.sl!, z = this.line(s.lines[i]), last = i >= s.lines.length - 1;
     this.squad!.shift = z + 6.4;
@@ -332,9 +344,9 @@ export class Stage {
     s.yaw = THREE.MathUtils.clamp(s.yaw + dx * 0.0045, -2.9, 1.2);
     s.pitch = THREE.MathUtils.clamp(s.pitch + dy * 0.003, -0.55, 0.35);
   }
-  get facingNet() { return !!this.sl && Math.abs(this.sl.yaw - 0.1) < 0.6; }
+  get facingNet() { return !!this.sl && Math.abs(this.sl.yaw) < 0.6; }
   /** Turn to the net, or back to the field. */
-  face(to: "net" | "field") { const s = this.sl; if (!s) return; s.follow = to === "field"; s.goal = to === "net" ? { yaw: 0.1, pitch: -0.32 } : null; }
+  face(to: "net" | "field") { const s = this.sl; if (!s) return; s.follow = to === "field"; s.goal = to === "net" ? { yaw: 0, pitch: -0.32 } : null; }
   /** A warm-up kick into the net. Returns a word on how it felt and whether it counts. */
   netKick(r: { dx: number; dy: number; power: number; curve: number }) {
     const s = this.sl;
@@ -360,15 +372,21 @@ export class Stage {
       if (since >= d.endAt && since - dt < d.endAt) this.cheer = 0.6;
       if (into >= P) { s.i++; this.snapAt(s.i); s.ev.play(s.i); }
     } else if (into > 2.2) { const ev = s.ev; this.leaveSideline(); ev.done(); return; }
-    // Warm-up ball
+    // Warm-up ball: off the holder, into the back of the net about six yards away, then it drops into the pile
+    // and a new ball is set in the holder.
     if (s.shot) {
-      const k = (s.shot.t += dt), w = s.warm, n = s.net.position;
-      // Into the twine about a fifth of a second later; the back panel gives, then the ball drops.
-      const back = s.net.userData.back as THREE.Mesh;
-      if (k < 0.2) { const u = k / 0.2; w.position.set(n.x + s.shot.dx * u, 0.2 + s.shot.up * u, n.z + 2.7 - 3.5 * u); w.rotation.x -= dt * 34; }
-      else if (k < 1.1) { w.position.y = Math.max(0.12, w.position.y - dt * 3.2); w.position.z = n.z - 0.85; w.rotation.x -= dt * 5; }
+      const k = (s.shot.t += dt), w = s.warm, n = s.net.position, F = 0.34;
+      const back = s.net.userData.back as THREE.Mesh, pile = s.net.userData.pile as THREE.Group;
+      if (k < F) { const u = k / F; w.position.set(n.x + s.shot.dx * u, 0.2 + s.shot.up * u + Math.sin(u * Math.PI) * 0.35, n.z + SPOT - (SPOT + 0.85) * u); w.rotation.x -= dt * 34; w.scale.setScalar(1.15); }
+      else if (k < 0.9) { w.position.y = Math.max(0.13, w.position.y - dt * 3.4); w.position.z = n.z - 0.85; w.rotation.x -= dt * 4; }
+      else if (s.shot.t - dt < 0.9) {
+        // Leave it lying in the net (up to six), and set up the next one.
+        const rest = w.clone(); rest.position.set(w.position.x - n.x, 0.13, -0.6 - Math.random() * 0.35); rest.rotation.set(Math.PI / 2, Math.random() * 3, 0); pile.add(rest);
+        if (pile.children.length > 6) pile.remove(pile.children[0]);
+        this.restWarm(0.01);
+      } else if (k < 1.15) { const u = (k - 0.9) / 0.25; w.scale.setScalar(1.15 * Math.min(1, 0.01 + u * 1.1)); }
       else { s.shot = null; this.restWarm(); }
-      back.position.z = -1.07 - Math.max(0, Math.sin(Math.min(1, Math.max(0, k - 0.2) / 0.5) * Math.PI)) * 0.22 * Math.exp(-Math.max(0, k - 0.2) * 3);
+      back.position.z = -1.07 - Math.max(0, Math.sin(Math.min(1, Math.max(0, k - F) / 0.5) * Math.PI)) * 0.22 * Math.exp(-Math.max(0, k - F) * 3);
     }
     // Until you look somewhere yourself, your eyes follow the ball.
     if (s.follow) { const b = this.ball.position, c0 = this.camAt(); s.yaw += (Math.atan2(-(b.x - c0.x), -(b.z - c0.z)) - s.yaw) * Math.min(1, dt * 2.5); s.pitch += (-0.1 - s.pitch) * Math.min(1, dt * 2); }
