@@ -405,7 +405,9 @@ export class Stage {
       const { f, ev, said } = fl;
       const close = f.hitPost || (f.crossAt > 0 && f.feet < 3.5);
       const gap = (f.hitPost && f.doinkAt > 0 ? f.doinkAt : f.crossAt) - fl.t;
-      const slow = !this.calm && close && gap < 0.42 && gap > -0.12 ? 0.28 : 1;
+      // Every kick eases down as it reaches the posts so you can watch it go through; close calls slow down even more.
+      const ease = f.crossAt > 0 || f.hitPost ? 1 - 0.55 * Math.exp(-((gap - 0.05) ** 2) / 0.09) : 1;
+      const slow = !this.calm && close && gap < 0.42 && gap > -0.12 ? 0.28 : this.calm ? 1 : ease;
       fl.t += dt * slow;
       const n = f.path.length / 3 - 1;
       const i = Math.min(fl.t * 60, n), a = Math.floor(i), b = Math.min(a + 1, n), u = i - a;
