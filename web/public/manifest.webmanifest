@@ -1,0 +1,16 @@
+{
+  "name": "One Kick",
+  "short_name": "One Kick",
+  "description": "One field goal a day. Make it and tomorrow moves back a yard.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#141c56",
+  "theme_color": "#141c56",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
