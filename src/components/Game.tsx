@@ -194,6 +194,8 @@ export default function Game() {
       const r = readSwipe(swipe, canvas.current!.clientHeight);
       if (!r) { setTip("Swipe up!"); return; }
       input = { aim: s.aim(r.dx, r.dy), power: r.power, curve: r.curve };
+      // Development only: a scripted kick for recording demo clips.
+      if (process.env.NODE_ENV !== "production") { const w = window as unknown as { nextKick?: KickInput }; if (w.nextKick) { input = w.nextKick; w.nextKick = undefined; } }
     }
     phase.current = "set";
     pts.current = [];
