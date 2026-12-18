@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PUBLIC_SITE } from "@/lib/site";
 import { leaders, setName, type Prefs, type Session } from "@/game/save";
 import type { Kick, Leader } from "@/lib/store";
 import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, scenarioFor, scoreFor, kickerType, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
@@ -52,9 +53,11 @@ function Countdown() {
   return <b className="num">{Math.floor(s / 3600)}:{p(Math.floor(s / 60) % 60)}:{p(s % 60)}</b>;
 }
 
-export const home = () => (process.env.NEXT_PUBLIC_DEVICE_ONLY ? "" : location.host);
+/** The link that goes with every share, so friends can tap straight into the game. */
+export const home = () => (process.env.NEXT_PUBLIC_DEVICE_ONLY ? "" : PUBLIC_SITE);
 export async function send(text: string, say: (s: string) => void) {
-  if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { await navigator.share({ text }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } }
+  const url = home(), short = url ? text.replace(`\n${url}`, "") : text;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) { try { await navigator.share(url ? { text: short, url } : { text }); return; } catch (e) { if ((e as Error).name === "AbortError") return; } }
   try { await navigator.clipboard.writeText(text); say("Copied"); } catch { say("Couldn't copy"); }
   setTimeout(() => say(""), 2000);
 }

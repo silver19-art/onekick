@@ -1,6 +1,6 @@
 /** Shared rules. Used by the browser and the server, so both always agree. */
 export const START = 20;
-export const MAX_DISTANCE = 80;
+export const MAX_DISTANCE = 70;
 export const RECORD_YARDS = 68; // longest field goal in an NFL game (Cam Little, 2025)
 export const ZONE = "America/New_York"; // one global day, flips at midnight Eastern
 const LAUNCH = Date.UTC(2026, 11, 16) / 864e5;
@@ -26,7 +26,7 @@ export const liveStreak = (r: Record_, day: number) => (r.lastDay !== null && r.
 
 export type Sky = "clear" | "rain" | "snow" | "fog";
 /** windX: + blows left to right. windZ: + blows back at the kicker. Both in mph. */
-export type Conditions = { sky: Sky; windX: number; windZ: number };
+export type Conditions = { sky: Sky; windX: number; windZ: number; thin?: boolean };
 
 export function rng(seed: number) {
   let a = seed >>> 0;
@@ -86,7 +86,7 @@ type Result = { yards: number; made: boolean; reason: string; feet: number; hitP
 export function scoreFor(k: Result): number {
   if (k.reason === "blocked") return 0;
   if (!k.made) return Math.round(Math.max(0, 300 - k.feet * 20));
-  return Math.round(500 + 350 * Math.min(1, k.feet / 8) + 150 * ((k.yards - START) / (MAX_DISTANCE - START)));
+  return Math.round(500 + 350 * Math.min(1, k.feet / 8) + 150 * Math.min(1, (k.yards - START) / (MAX_DISTANCE - START)));
 }
 export function kickerType(k: Result): string {
   if (k.reason === "blocked") return "Deer in the headlights";
@@ -102,7 +102,7 @@ export const ENDLESS_MAX = 400;
 export function spotFor(run: number, n: number): Spot {
   const seed = (Math.imul(run ^ 0x9e3779b9, 2654435761) + Math.imul(n + 1, 40503 * 977)) >>> 0, r = rng(seed);
   r(); r();
-  const far = Math.min(62, 30 + n * 2.2), yards = Math.round(20 + r() * (far - 20));
+  const far = Math.min(56, 30 + n * 2.2), yards = Math.round(20 + r() * (far - 20));
   // Stay inside the sidelines: short kicks can be sharper than long ones.
   const widest = Math.min(0.2 + n * 0.035, 0.62, Math.asin(Math.min(1, 21 / (yards * 0.9144))));
   return { yards, angle: Math.round((r() * 2 - 1) * widest * 1000) / 1000, seed };

@@ -14,7 +14,7 @@ function live(seed: number, skill: number): Career {
     if (c.phase === "season" || c.phase === "tryout") {
       const m = nextKick(c), p = 1.16 - m.yards * 0.0088 + skill, made = r() < p;
       expect(nextKick(c)).toEqual(m);
-      expect(m.yards).toBeGreaterThanOrEqual(20); expect(m.yards).toBeLessThanOrEqual(62); expect(m.foe.id).not.toBe(c.team);
+      expect(m.yards).toBeGreaterThanOrEqual(20); expect(m.yards).toBeLessThanOrEqual(58); expect(m.foe.id).not.toBe(c.team);
       expect(m.scene.us).toBeGreaterThanOrEqual(0);
       c = settle(c, { made, reason: made ? "good" : "left", hitPost: false, feet: 3 }).career;
     } else if (c.phase === "recap") c = c.stage === "pro" && c.age >= 41 ? retire(c) : offseason(c);
@@ -42,7 +42,7 @@ describe("career", () => {
   it("makes every skill matter", () => {
     const c = newCareer("A", 1), calm = { sky: "clear" as const, windX: 0, windZ: 0 }, full = (s: Skill) => ({ ...c, skills: { leg: 5, aim: 0, wind: 0, [s]: 10 } });
     const go = (k: Career, aim: number, yards: number, windX: number) => { const [i, w] = tune(k, { aim, power: 1, curve: 0 }, { ...calm, windX }); return simulate(i, yards, w).made; };
-    expect(go(c, 0, 62, 0)).toBe(false); expect(go(full("leg"), 0, 62, 0)).toBe(true);
+    expect(go(c, 0, 58, 0)).toBe(false); expect(go(full("leg"), 0, 58, 0)).toBe(true);
     expect(go(full("wind"), 0.09, 45, 0)).toBe(false); expect(go(full("aim"), 0.09, 45, 0)).toBe(true);
   });
   it("charges more for higher levels and never overspends", () => {

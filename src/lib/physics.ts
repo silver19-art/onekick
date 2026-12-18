@@ -53,14 +53,16 @@ export function simulate(raw: KickInput, yards: number, c: Conditions, angle = 0
   }
   const ca = Math.cos(angle), sa = Math.sin(angle);
   const heavy = c.sky === "rain" ? 0.975 : c.sky === "snow" ? 0.96 : 1;
-  const speed = (15.5 + 22.5 * k.power) * heavy;
-  const loft = 0.53;
+  // Tuned to real kicks: a perfect full swing in still air carries 68 yards, the pro record, and barely clears from there.
+  const speed = (15 + 15.5 * k.power) * heavy;
+  const loft = 0.61;
   const flat = Math.cos(loft) * speed;
   let vx = Math.sin(k.aim) * flat, vy = Math.sin(loft) * speed, vz = -Math.cos(k.aim) * flat;
   let x = 0, y = 0.15, z = 0;
-  // Crosswind is exaggerated on purpose: reading it is the skill that matters from long range.
-  const wx = c.windX * MPH * 1.75, wz = c.windZ * MPH;
-  const drag = 0.0052, bend = k.curve * 0.17;
+  // Wind works through air drag, so a headwind costs real distance and a crosswind drifts the ball more the longer it flies.
+  const wx = c.windX * MPH, wz = c.windZ * MPH;
+  // Thin mountain air means less drag.
+  const drag = 0.0058 * (c.thin ? 0.8 : 1), bend = k.curve * 0.11;
   const path: number[] = [x, y, z];
   let made = false, reason: Reason = "short", hitPost = false, crossAt = -1, doinkAt = -1, feet = 0, crossed = false, cool = 0;
 
@@ -69,9 +71,10 @@ export function simulate(raw: KickInput, yards: number, c: Conditions, angle = 0
     const gust = clamp(0.35 + y / 12, 0.35, 1);
     const rx = vx - wx * gust, rz = vz - wz * gust;
     const s = Math.sqrt(rx * rx + vy * vy + rz * rz);
-    vx += (-drag * s * rx - vz * bend) * DT;
+    const air = y > 0.2 ? bend : 0;
+    vx += (-drag * s * rx - vz * air) * DT;
     vy += (-9.81 - drag * s * vy) * DT;
-    vz += (-drag * s * rz + vx * bend) * DT;
+    vz += (-drag * s * rz + vx * air) * DT;
     const before = x * sa + (z - goal) * ca;
     x += vx * DT; y += vy * DT; z += vz * DT;
 

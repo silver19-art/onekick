@@ -119,5 +119,7 @@ export const sfx = {
   whistle() { play("whistle", 0.4, { delay: 0.15 }); },
   fireworks(times: number[]) { for (const at of times) play("firework", 0.4 + Math.random() * 0.15, { delay: at, rate: vary(0.3) }); },
   good() { play("cheer", 0.95); },
+  gain() { play("cheer", 0.32, { rate: vary(0.1) }); },
+  warm() { play("kick", 0.55, { rate: vary(0.08) }); },
   miss() { play("groan", 0.8); },
 };

@@ -67,11 +67,12 @@ export function upgrade(c: Career, s: Skill): Career {
   return { ...c, points: c.points - cost(at), skills: { ...c.skills, [s]: at + 1 } };
 }
 /** What the kicker's skills do to a swipe and to the weather. The kick itself then runs on the same physics as everywhere else. */
-export function tune(c: Career, k: KickInput, w: Conditions): [KickInput, Conditions] {
-  const { leg, aim, wind } = c.skills, calm = 1 - wind * 0.06;
-  return [{ ...k, aim: k.aim * (1 - aim * 0.04), power: k.power * (0.58 + leg * 0.042) }, { ...w, windX: w.windX * calm, windZ: w.windZ * calm }];
+export function tune(c: Career, k: KickInput, w: Conditions, warm = 0): [KickInput, Conditions] {
+  // Up to three clean warm-up kicks on the sideline net steady the real one a little.
+  const { leg, aim, wind } = c.skills, calm = 1 - wind * 0.06, loose = Math.min(3, warm);
+  return [{ ...k, aim: k.aim * (1 - aim * 0.04 - loose * 0.03), power: Math.min(1, k.power * (1 + loose * 0.012)) * (0.58 + leg * 0.042) }, { ...w, windX: w.windX * calm, windZ: w.windZ * calm }];
 }
-export const reach = (c: Career) => Math.round(19 + (0.58 + c.skills.leg * 0.042) * 65 + (c.skills.leg > 7 ? 2 : 0));
+export const reach = (c: Career) => Math.round(14 + (0.58 + c.skills.leg * 0.042) * 54);
 export function rating(c: Career): number {
   const last = c.past.at(-1), l = last && last.stage === c.stage ? add(c.year, last.line) : c.year;
   const over = (l.made - l.exp) / (l.tried + 5);
@@ -94,7 +95,7 @@ export function nextKick(c: Career): Moment {
   }
   const roll = r(), big = !!c.round;
   const stake: Moment["stake"] = big || rivalWeek ? (roll < 0.68 ? "win" : "tie") : roll < 0.36 ? "win" : roll < 0.52 ? "tie" : roll < 0.72 ? "lead" : "early";
-  const grown = Math.min(c.season, 4), lo = pro ? 25 : 21, hi = pro ? Math.min(62, 53 + c.skills.leg) : 40 + grown * 2;
+  const grown = Math.min(c.season, 4), lo = pro ? 25 : 21, hi = pro ? Math.min(58, 49 + c.skills.leg) : 40 + grown * 2;
   const yards = Math.round(lo + Math.pow(r(), 0.9) * (Math.min(hi, reach(c) - 2) - lo));
   const angle = Math.round((r() * 2 - 1) * Math.min(0.28, 5 / (yards * 0.9144)) * 1000) / 1000;
   const them = pick(r, [10, 13, 16, 17, 20, 21, 23, 24, 27]), clock = `0:0${1 + Math.floor(r() * 8)}`;
@@ -249,3 +250,20 @@ export function legacy(c: Career): { score: number; title: string; words: string
   return { score, title, words, hall: score >= 160 };
 }
 export const money = (m: number) => (m >= 1 ? `$${m.toFixed(1).replace(/\.0$/, "")}M` : `$${Math.round(m * 1000)}K`);
+
+/* ---------- the drive you watch from the sideline ---------- */
+export type Drive = { lines: number[]; calls: string[] };
+const spot = (l: number) => (l === 50 ? "midfield" : l > 50 ? `your own ${100 - l}` : `their ${l}`);
+/** A short drive that ends exactly where the kick comes from. Lines are yards from the goal line. */
+export function driveTo(c: Career, yards: number): Drive {
+  const r = dice(c, 9), end = Math.max(3, yards - 17), plays = 3 + Math.floor(r() * 2);
+  const start = Math.min(80, end + 22 + Math.floor(r() * 22)), lines = [start];
+  for (let i = 1; i < plays; i++) lines.push(Math.round(start - ((start - end) * i) / plays + (r() - 0.5) * 4));
+  lines.push(end);
+  const calls = lines.map((l, i) => {
+    if (i === 0) return `Your offense takes over at ${spot(l)}.`;
+    const g = lines[i - 1] - l;
+    return i === lines.length - 1 ? `${pick(r, ["Caught", "Completed", "Run"])} for ${g}. That's field goal range. You're up.` : `${pick(r, ["Completed", "Caught over the middle", "Out route", "Quick slant"])} for ${g}, to ${spot(l)}.`;
+  });
+  return { lines, calls };
+}

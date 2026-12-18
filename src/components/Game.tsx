@@ -6,13 +6,18 @@ import { ambience, loadAudio, setRoar, setSound, sfx, wakeAudio } from "@/game/a
 import { type Prefs, type Session, addLegend, finishRun, loadStars, saveStar, loadCareer, loadPrefs, saveCareer, open, record, savePrefs } from "@/game/save";
 import { readSwipe, simulate, type KickInput, type Pt } from "@/lib/physics";
 import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spotWords, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
-import { count, legacy, nextKick, proYears, settle, teamOf, tune, type Career, type Outcome } from "@/lib/career";
+import { driveTo, count, legacy, nextKick, proYears, settle, teamOf, tune, type Career, type Outcome } from "@/lib/career";
 import { MOMENTS, sceneOf, starsFor, type Moment as Famous } from "@/lib/moments";
 import { MomentBar, Moments } from "./Moments";
 import { Modes } from "./Sheets";
 import { CareerBar, CareerSheet, StartCareer } from "./Career";
 import { Leaders, Locker, Over, Result, Rules, Wind } from "./Sheets";
 
+/** Sideways offset of the ball in metres. Pro hashes sit about 2.8 m off center, college hashes about 6 m. */
+const SPOTS = { wideL: 6, left: 2.8, middle: 0, right: -2.8, wideR: -6 } as const;
+type Spot = keyof typeof SPOTS;
+const SPOT_NAMES: Record<Spot, string> = { wideL: "Far left", left: "Left hash", middle: "Middle", right: "Right hash", wideR: "Far right" };
+const CALM = { sky: "clear" as const, windX: 0, windZ: 0 };
 type Mode = "loading" | "failed" | "daily" | "practice" | "endless" | "career" | "moment";
 type Panel = null | "result" | "over" | "locker" | "leaders" | "rules" | "career" | "moments" | "modes";
 
@@ -35,7 +40,7 @@ export default function Game() {
   const [tip, setTip] = useState("");
   const [unsaved, setUnsaved] = useState(false);
   const [fresh, setFresh] = useState<(Ball | Stadium)[]>([]);
-  const [prac, setPrac] = useState({ yards: 30, seed: 1 });
+  const [prac, setPrac] = useState<{ yards: number; seed: number; spot: Spot; calm: boolean }>({ yards: 30, seed: 1, spot: "middle", calm: false });
 
   const [run, setRun] = useState({ id: 1, n: 0 });
   const [ended, setEnded] = useState<{ made: number; yards: number; reason: string; record: boolean } | null>(null);
@@ -44,6 +49,8 @@ export default function Game() {
   const [last, setLast] = useState<Outcome | null>(null);
   const [famous, setFamous] = useState<Famous | null>(null);
   const [stars, setStars] = useState<Record<string, number>>({});
+  const [bench, setBench] = useState<{ call: string; warm: number; word: string } | null>(null);
+  const benched = useRef(""), warm = useRef(0);
   const [said, setSaid] = useState<{ made: boolean; stars: number; text: string } | null>(null);
 
   const day = ses?.day ?? 0;
@@ -55,10 +62,12 @@ export default function Game() {
   const seed = spot?.seed ?? (mode === "practice" ? prac.seed : null);
   const fame = mode === "moment" ? famous : null;
   const yards = fame?.yards ?? moment?.yards ?? spot?.yards ?? (mode === "practice" ? prac.yards : distanceFor(streak));
-  const angle = fame?.angle ?? moment?.angle ?? spot?.angle ?? 0;
-  const cond = fame?.cond ?? moment?.cond ?? (seed === null ? conditionsFor(day) : conditionsFrom(seed));
+  const angle = fame?.angle ?? moment?.angle ?? spot?.angle ?? (mode === "practice" ? SPOTS[prac.spot] / (prac.yards * 0.9144) : 0);
+  const cond = fame?.cond ?? moment?.cond ?? (mode === "practice" && prac.calm ? CALM : seed === null ? conditionsFor(day) : conditionsFrom(seed));
   const scene = (fame ? sceneOf(fame) : null) ?? moment?.scene ?? (seed === null ? scenarioFor(day) : scenarioFrom(seed));
   const done = mode === "daily" && !!ses?.kick;
+  // Before each career game kick you watch your offense drive from the sideline.
+  const benchKey = playing && career?.phase === "season" ? `${career.stage}/${career.season}/${career.n}/${career.round}` : "";
 
   const load = useCallback(() => {
     setMode("loading");
@@ -113,7 +122,7 @@ export default function Game() {
     return () => { document.removeEventListener("visibilitychange", look); clearInterval(t); };
   }, [ses, load]);
 
-  const key = `${mode}/${yards}/${day}/${seed}/${prefs?.ball}/${prefs?.stadium}/${prefs?.foot}/${fame?.id ?? ""}/${moment && career ? `${career.team}/${career.phase}/${career.season}/${career.n}/${career.round}` : ""}`;
+  const key = `${mode}/${yards}/${day}/${seed}/${prefs?.ball}/${prefs?.stadium}/${prefs?.foot}/${mode === "practice" ? `${prac.spot}${prac.calm}` : ""}/${fame?.id ?? ""}/${moment && career ? `${career.team}/${career.phase}/${career.season}/${career.n}/${career.round}` : ""}`;
   useEffect(() => {
     if (!ready || !prefs || flying) return;
     const heat = fame ? 0.9 : moment ? moment.heat : mode === "practice" ? 0.25 : Math.min(1, spot ? 0.3 + run.n * 0.07 : 0.4 + streak * 0.02 + (yards - 20) / 120);
@@ -122,6 +131,20 @@ export default function Game() {
     phase.current = "set";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands in for the conditions object
   }, [ready, key, flying]);
+
+  useEffect(() => {
+    const s = stage.current;
+    if (!ready || !prefs || !s || !career || !benchKey || benched.current === benchKey || flying) return;
+    benched.current = benchKey;
+    warm.current = 0;
+    const d = driveTo(career, yards);
+    setBench({ call: d.calls[0], warm: 0, word: "" });
+    s.sideline(d.lines, { play(i) { setBench((b) => b && { ...b, call: d.calls[i] }); if (i > 0) sfx.gain(); }, done() { setBench(null); } });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per game kick
+  }, [ready, key, benchKey]);
+  useEffect(() => { if (!benchKey) stage.current?.leaveSideline(); }, [benchKey]);
+  const side = benchKey ? bench : null;
+  const skipBench = () => { stage.current?.leaveSideline(); setBench(null); };
 
   const change = (p: Partial<Prefs>) => setPrefs((o) => { const n = { ...o!, ...p }; savePrefs(n); return n; });
 
@@ -165,7 +188,8 @@ export default function Game() {
     phase.current = "set";
     pts.current = [];
     trail.current?.setAttribute("points", "");
-    const tuned = career && moment ? tune(career, input, cond) : null;
+    const tuned = career && moment ? tune(career, input, cond, warm.current) : null;
+    warm.current = 0;
     const f = tuned ? simulate(tuned[0], yards, tuned[1], angle) : simulate(input, yards, cond, angle);
     const told = career && moment ? settle(career, f) : null;
     if (told) saveCareer(told.career);
@@ -223,7 +247,7 @@ export default function Game() {
   };
 
   const down = (e: React.PointerEvent) => {
-    if (phase.current === "set" || !e.isPrimary) return;
+    if (!e.isPrimary || (phase.current === "set" && !side)) return;
     wakeAudio();
     e.currentTarget.setPointerCapture(e.pointerId);
     pts.current = [{ x: e.clientX, y: e.clientY, t: e.timeStamp }];
@@ -231,20 +255,33 @@ export default function Game() {
   const move = (e: React.PointerEvent) => {
     if (!pts.current.length || !e.isPrimary) return;
     const evs = e.nativeEvent.getCoalescedEvents?.() ?? [];
+    const last = pts.current[pts.current.length - 1];
     for (const v of evs.length ? evs : [e.nativeEvent]) pts.current.push({ x: v.clientX, y: v.clientY, t: v.timeStamp });
+    if (side) { const now = pts.current[pts.current.length - 1]; stage.current?.lookAround(now.x - last.x, (now.y - last.y) * 0.4); return; }
     trail.current?.setAttribute("points", pts.current.slice(-40).map((p) => `${p.x},${p.y}`).join(" "));
   };
   const up = (e: React.PointerEvent) => {
     const p = pts.current;
     pts.current = [];
     trail.current?.setAttribute("points", "");
+    if (side) {
+      const s = stage.current, k = p.length > 1 ? readSwipe(p, canvas.current!.clientHeight) : null;
+      if (!s || !k || !s.facingNet) return;
+      if (p.length > 1) s.lookAround(-(p[p.length - 1].x - p[0].x), -(p[p.length - 1].y - p[0].y) * 0.4);
+      const res = s.netKick(k);
+      if (!res) return;
+      sfx.warm();
+      if (res.good) warm.current = Math.min(3, warm.current + 1);
+      setBench((b) => b && { ...b, warm: warm.current, word: res.word });
+      return;
+    }
     if (p.length && e.type === "pointerup") shoot(p);
   };
 
   const practice = () => {
     setPanel(null);
     setTip("");
-    setPrac({ yards, seed: Math.floor(Math.random() * 1e9) });
+    setPrac({ ...prac, yards: Math.min(yards, 70), seed: Math.floor(Math.random() * 1e9) });
     setMode("practice");
   };
   const endless = () => {
@@ -306,7 +343,16 @@ export default function Game() {
             </>
           )}
           {done && <><div className="row duo"><button className="main" onClick={toCareer}>Career mode</button><button className="main" onClick={endless}>Endless</button></div><div className="pair"><button className="plain" onClick={openMoments}>Famous moments</button><button className="plain" onClick={() => setPanel("result")}>See today&apos;s kick</button></div></>}
-          {mode === "career" && career && moment && (playing
+          {side && (
+            <div className="bench career sideline" role="status">
+              <p className="split"><b>On the sideline</b><span>Warm-ups {side.warm}/3</span></p>
+              <p>{side.call}</p>
+              <p className="real">{side.word || "Drag to look around. Turn to your net and swipe up to warm up."}</p>
+              <div className="row"><button onClick={() => stage.current?.face("net")}>Go to the net</button><button onClick={() => stage.current?.face("field")}>Watch the drive</button></div>
+              <button className="main wide" onClick={skipBench}>Skip to the kick</button>
+            </div>
+          )}
+          {!side && mode === "career" && career && moment && (playing
             ? <CareerBar c={career} m={moment} last={last} onSnap={snap} onHub={() => setPanel("career")} onExit={back} />
             : <div className="bench"><button className="main wide" onClick={() => setPanel("career")}>Continue career</button><div className="row"><button onClick={back}>Exit</button></div></div>)}
           {mode === "moment" && famous && <MomentBar m={famous} said={said} stars={stars[famous.id] ?? 0} onSnap={snap} onList={openMoments} onExit={back} />}
@@ -322,11 +368,13 @@ export default function Game() {
             <div className="bench">
               <div className="from">
                 <label htmlFor="yd">{prac.yards} yards</label>
-                <input id="yd" type="range" min={20} max={80} value={prac.yards} onChange={(e) => setPrac({ ...prac, yards: Number(e.target.value) })} />
+                <input id="yd" type="range" min={20} max={70} value={prac.yards} onChange={(e) => setPrac({ ...prac, yards: Number(e.target.value) })} />
               </div>
               <button className="main wide" onClick={snap}>Snap the ball</button>
+              <div className="chips" role="group" aria-label="Spot">{(Object.keys(SPOTS) as Spot[]).map((k) => <button key={k} aria-pressed={prac.spot === k} onClick={() => setPrac({ ...prac, spot: k })}>{SPOT_NAMES[k]}</button>)}</div>
+              <div className="chips" role="group" aria-label="Weather"><button aria-pressed={prac.calm} onClick={() => setPrac({ ...prac, calm: true })}>No wind</button><button aria-pressed={!prac.calm} onClick={() => setPrac({ ...prac, calm: false, seed: Math.floor(Math.random() * 1e9) })}>Random weather</button></div>
               <div className="row">
-                <button onClick={() => setPrac({ ...prac, seed: Math.floor(Math.random() * 1e9) })}>New setup</button>
+                <button onClick={() => { const r = Math.random(); setPrac({ yards: 20 + Math.floor(Math.random() * 41), seed: Math.floor(Math.random() * 1e9), spot: (Object.keys(SPOTS) as Spot[])[Math.floor(r * 5)], calm: false }); }}>Random spot</button>
                 <button onClick={back}>{ses?.kick ? "Done" : "Take today's kick"}</button>
               </div>
             </div>

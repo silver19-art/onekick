@@ -168,6 +168,10 @@ legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 .danger { min-height: 48px; border: 0; border-radius: 10px; background: var(--red); color: #fff; font-weight: 750; cursor: pointer; }
 .sheet .link { justify-self: center; }
 /* Moments */
+.chips { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 4px; margin-bottom: 6px; }
+.chips button { min-height: 36px; padding: 0 2px; border: 0; border-radius: 8px; background: rgb(246 248 255 / .14); color: var(--chalk); font-size: 13px; font-weight: 650; cursor: pointer; line-height: 1.1; }
+.chips button[aria-pressed=true] { background: var(--post); color: var(--ink); }
+
 @media (max-width: 430px) { .brand h1 { font-size: 20px; } nav button { padding: 0 5px; font-size: 14px; } nav { margin-right: -6px; } }
 
 .moments.modes button { grid-template-columns: minmax(0, 1fr) auto; min-height: 64px; }

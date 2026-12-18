@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Sheet } from "./Sheets";
+import { home, send, Sheet } from "./Sheets";
 import { KINDS, type Kind, type Moment } from "@/lib/moments";
 import { windSpeed, windWords } from "@/lib/rules";
 
@@ -37,7 +37,13 @@ export function MomentBar({ m, said, onSnap, onList, onExit }: { m: Moment; said
       <p>{m.yards} yards. {m.stake}{weather(m) ? ` ${weather(m)[0].toUpperCase()}${weather(m).slice(1)}.` : ""}</p>
       <p className="real"><b>What really happened:</b> {said ? m.real : "Make your kick to find out."}</p>
       <button className="main wide" onClick={onSnap}>{said ? "Try again" : "Snap the ball"}</button>
-      <div className="row"><button onClick={onList}>All moments</button><button onClick={onExit}>Exit</button></div>
+      <div className="row"><button onClick={onList}>All moments</button>{said && <ShareMoment m={m} said={said} />}<button onClick={onExit}>Exit</button></div>
     </div>
   );
+}
+
+function ShareMoment({ m, said }: { m: Moment; said: { made: boolean; stars: number } }) {
+  const [w, say] = useState("");
+  const text = [`One Kick famous moments 🏈`, `${m.title} (${m.when}), ${m.yards} yards`, said.made ? `✅ Made it ${"★".repeat(said.stars)}${m.realMade ? "" : ". The real kicker missed."}` : `❌ Missed${m.realMade ? ". The real kicker made it." : ", just like the real one."}`, home()].filter(Boolean).join("\n");
+  return <button onClick={() => send(text, say)}>{w || "Share"}</button>;
 }

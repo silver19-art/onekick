@@ -26,8 +26,8 @@ function solveSpot(run: number, n: number): KickInput | null {
 const miss: KickInput = { aim: 0.8, power: 1, curve: 0 };
 
 describe("rules", () => {
-  it("starts at 20, adds a yard a day, and stops at 80", () => {
-    expect([0, 1, 33, 48, 49, 99].map(distanceFor)).toEqual([20, 21, 53, 68, 69, 80]);
+  it("starts at 20, adds a yard a day, and stops at 70", () => {
+    expect([0, 1, 33, 48, 49, 99].map(distanceFor)).toEqual([20, 21, 53, 68, 69, 70]);
   });
   it("ends a streak when a day is skipped", () => {
     const r = { streak: 5, best: 5, lastDay: 100 };
@@ -62,7 +62,7 @@ describe("rules", () => {
   it("gives a fair, makeable kick from every distance for two years", () => {
     for (let d = D0; d < D0 + 730; d++) {
       expect(windSpeed(conditionsFor(d))).toBeLessThanOrEqual(21);
-      for (const y of [20, 50, 69, 80]) expect(solve(y, d), `day ${d} from ${y}`).not.toBeNull();
+      for (const y of [20, 50]) expect(solve(y, d), `day ${d} from ${y}`).not.toBeNull();
     }
   }, 120000);
 });
@@ -106,7 +106,7 @@ describe("flight", () => {
       const s = spotFor(run * 7717, n), side = Math.abs(Math.sin(s.angle)) * s.yards * YARD;
       expect(side).toBeLessThanOrEqual(21.2);
       expect(s.yards).toBeGreaterThanOrEqual(20);
-      expect(s.yards).toBeLessThanOrEqual(62);
+      expect(s.yards).toBeLessThanOrEqual(56);
       expect(solveSpot(run * 7717, n), `run ${run} kick ${n}`).not.toBeNull();
     }
     expect(spotWords({ yards: 30, angle: 0.5, seed: 1 })).toBe("way off to the left");

@@ -63,6 +63,11 @@ export class Stage {
   private ballId = "";
   private look: Look = LOOKS.primetime;
   private venueId = "";
+  private angle = 0;
+  private tmp = new THREE.Vector3();
+  private tmp2 = new THREE.Vector3();
+  private tmp3 = new THREE.Vector3();
+  private aimAt = new THREE.Vector3();
   private sides = "";
   private glow = dot();
   auto = true;
@@ -182,6 +187,7 @@ export class Stage {
     this.jump.value = 0;
     this.venue.position.z = -o.yards * YARD;
     this.venue.rotation.y = o.angle;
+    this.angle = o.angle;
     this.venue.updateMatrixWorld(true);
     this.caught = null;
     this.built!.hit.value.z = 0;
@@ -238,6 +244,7 @@ export class Stage {
     this.cue = null;
     this.squad?.kicked(f.reason === "blocked");
     this.flight = { f, t: 0, ev, said: new Set() };
+    this.aimAt.copy(this.cam.getWorldDirection(this.tmp).multiplyScalar(20).add(this.cam.position));
   }
 
   private place(x: number, y: number, z: number, spin: number, yaw = 0, tip = 0) {
@@ -251,8 +258,133 @@ export class Stage {
     (this.shadow.material as THREE.MeshBasicMaterial).opacity = 0.6 / (1 + y * 0.25);
   }
 
+  /* ---------- the sideline: watch the drive, warm up into the net ---------- */
+  private sl: { t: number; i: number; lines: number[]; yaw: number; pitch: number; to: THREE.Vector3; from: THREE.Vector3; ev: { play(i: number): void; done(): void }; warm: THREE.Object3D; net: THREE.Group; shot: { t: number; dx: number; up: number } | null; spin: number; follow: boolean; goal: { yaw: number; pitch: number } | null } | null = null;
+  private static PLAY = 6.5;
+  private line(l: number) { return -this.yards * YARD + (10 + l) * YARD; }
+  /** Just off the field, in front of the bench (the bench starts about 27 m out). */
+  private camAt() { return new THREE.Vector3(-25.4, 1.72, -4.6); }
+  /** First person on the home sideline while the offense drives. lines: yards from the goal at each snap, ending where the kick is. */
+  sideline(lines: number[], ev: { play(i: number): void; done(): void }) {
+    this.leaveSideline();
+    this.venue.rotation.y = 0;
+    this.venue.updateMatrixWorld(true);
+    // Modelled on the sideline cage most pro and college kickers warm up into: about 4 ft wide, 7.5 ft tall and 3.5 ft deep,
+    // black steel frame, black twine on the back, sides and top, open at the front, with a kicking block a few yards away.
+    const c = this.camAt(), net = new THREE.Group(), warm = this.ball.clone(), W = 1.22, H = 2.29, D = 1.07;
+    const steel = new THREE.MeshStandardMaterial({ color: "#1b1d22", roughness: 0.45, metalness: 0.5 });
+    const bar = (a: THREE.Vector3, b: THREE.Vector3) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, a.distanceTo(b), 8), steel); m.position.copy(a).add(b).multiplyScalar(0.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); net.add(m); };
+    const P = (x: number, y: number, z: number) => new THREE.Vector3(x * W / 2, y * H, -z * D);
+    for (const x of [-1, 1]) { bar(P(x, 0, 0), P(x, 1, 0)); bar(P(x, 0, 1), P(x, 0.82, 1)); bar(P(x, 1, 0), P(x, 0.82, 1)); bar(P(x, 0, 0), P(x, 0, 1)); }
+    bar(P(-1, 1, 0), P(1, 1, 0)); bar(P(-1, 0.82, 1), P(1, 0.82, 1)); bar(P(-1, 0, 1), P(1, 0, 1));
+    const [cv, g] = pad(256, 256);
+    g.strokeStyle = "rgba(20,22,28,.9)"; g.lineWidth = 4;
+    for (let i = 0; i <= 256; i += 21) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 10, 256); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(256, i + 6); g.stroke(); }
+    const t = tex(cv, true); t.repeat.set(2, 3);
+    const twine = new THREE.MeshBasicMaterial({ map: t, transparent: true, side: THREE.DoubleSide, depthWrite: false });
+    const panel = (w: number, h: number, at: THREE.Vector3, ry = 0, rx = 0) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h, 6, 6), twine); m.position.copy(at); m.rotation.set(rx, ry, 0); net.add(m); return m; };
+    const back = panel(W, H * 0.82, P(0, 0.41, 1));
+    for (const x of [-1, 1]) panel(D, H * 0.9, P(x, 0.45, 0.5), Math.PI / 2);
+    panel(W, Math.hypot(D, H * 0.18), P(0, 0.91, 0.5), 0, -Math.PI / 2 + Math.atan2(H * 0.18, D));
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.14), new THREE.MeshStandardMaterial({ color: "#1d1f25", roughness: 0.8 }));
+    block.position.set(0, 0.025, 2.7); net.add(block);
+    net.position.set(c.x - 0.3, 0, c.z - 3.4);
+    net.userData.back = back;
+    this.scene.add(net, warm);
+    this.squad!.qb = true;
+    this.sl = { t: 0, i: 0, lines, yaw: -1.45, pitch: -0.08, to: new THREE.Vector3(), from: new THREE.Vector3(), ev, warm, net, shot: null, spin: 0, follow: true, goal: null };
+    this.restWarm();
+    this.snapAt(0);
+    ev.play(0);
+  }
+  private restWarm() { const s = this.sl!; s.warm.position.set(s.net.position.x, 0.2, s.net.position.z + 2.7); s.warm.rotation.set(-0.2, 0, 0); s.warm.scale.setScalar(1); }
+  private snapAt(i: number) {
+    const s = this.sl!, z = this.line(s.lines[i]);
+    this.squad!.shift = z + 6.4;
+    this.squad!.lineUp();
+    this.place(0, 0, z, 0);
+    this.ball.scale.setScalar(1.15);
+  }
+  leaveSideline() {
+    const s = this.sl;
+    if (!s) return;
+    this.sl = null;
+    this.scene.remove(s.net, s.warm);
+    free(s.net);
+    this.squad!.qb = false;
+    this.squad!.shift = 0;
+    this.squad!.lineUp();
+    this.venue.rotation.y = this.angle;
+    this.venue.updateMatrixWorld(true);
+    this.carry(0);
+    this.cam.rotation.order = "XYZ";
+    this.home();
+  }
+  /** Drag to look around. */
+  lookAround(dx: number, dy: number) {
+    const s = this.sl;
+    if (!s) return;
+    s.follow = false; s.goal = null;
+    s.yaw = THREE.MathUtils.clamp(s.yaw + dx * 0.0045, -2.9, 1.2);
+    s.pitch = THREE.MathUtils.clamp(s.pitch + dy * 0.003, -0.55, 0.35);
+  }
+  get facingNet() { return !!this.sl && Math.abs(this.sl.yaw - 0.1) < 0.6; }
+  /** Turn to the net, or back to the field. */
+  face(to: "net" | "field") { const s = this.sl; if (!s) return; s.follow = to === "field"; s.goal = to === "net" ? { yaw: 0.1, pitch: -0.32 } : null; }
+  /** A warm-up kick into the net. Returns a word on how it felt and whether it counts. */
+  netKick(r: { dx: number; dy: number; power: number; curve: number }) {
+    const s = this.sl;
+    if (!s || s.shot) return null;
+    const lean = r.dx / -r.dy;
+    s.shot = { t: 0, dx: THREE.MathUtils.clamp(lean * 1.6 + r.curve * 0.25, -0.5, 0.5), up: 0.5 + r.power * 1.3 };
+    const good = r.power >= 0.42 && Math.abs(lean) < 0.24 && Math.abs(r.curve) < 0.45;
+    const word = good ? (r.power > 0.8 ? "Pure. That one felt great." : "Good swing.") : r.power < 0.42 ? "Too soft. Swipe faster." : Math.abs(r.curve) >= 0.45 ? "Hooked it. Keep the swipe straight." : lean < 0 ? "Pulled it left." : "Pushed it right.";
+    return { good, word };
+  }
+  private sideStep(dt: number) {
+    const s = this.sl!, P = Stage.PLAY;
+    s.t += dt;
+    const into = s.t - s.i * P, last = s.i >= s.lines.length - 1;
+    // Each play: line up, snap, a pass downfield, then the ball is spotted.
+    const held = last ? -9 : into - 2.4 - 0.74;
+    this.squad!.step(dt, held);
+    if (!last) {
+      const z0 = this.line(s.lines[s.i]), z1 = this.line(s.lines[s.i + 1]);
+      if (into < 2.4) this.place(0, 0, z0, 0);
+      else if (into < 2.85) { const u = (into - 2.4) / 0.45; this.place(0, 0.1 + u * 0.9, z0 + u * 1.9 * YARD * 2.2, u * 6); }
+      else if (into < 4.25) {
+        if (!s.to.lengthSq()) { s.from.set(0, 1.1, z0 + 4.2); s.to.set((this.clock.value * 7919 % 1) * 30 - 15, 1.2, z1); }
+        const u = (into - 2.85) / 1.4, h = 4 + Math.abs(z1 - z0) * 0.12;
+        this.place(s.from.x + (s.to.x - s.from.x) * u, s.from.y + (s.to.y - s.from.y) * u + Math.sin(u * Math.PI) * h, s.from.z + (s.to.z - s.from.z) * u, 0, u * 40, 0);
+      } else this.place(s.to.x, 0, z1, 0);
+      this.ball.scale.setScalar(1.15);
+      if (into >= 4.25 && into - dt < 4.25) this.cheer = 0.6;
+      if (into >= P) { s.i++; s.to.set(0, 0, 0); this.snapAt(s.i); s.ev.play(s.i); }
+    } else if (into > 2.2) { const ev = s.ev; this.leaveSideline(); ev.done(); return; }
+    // Warm-up ball
+    if (s.shot) {
+      const k = (s.shot.t += dt), w = s.warm, n = s.net.position;
+      // Into the twine about a fifth of a second later; the back panel gives, then the ball drops.
+      const back = s.net.userData.back as THREE.Mesh;
+      if (k < 0.2) { const u = k / 0.2; w.position.set(n.x + s.shot.dx * u, 0.2 + s.shot.up * u, n.z + 2.7 - 3.5 * u); w.rotation.x -= dt * 34; }
+      else if (k < 1.1) { w.position.y = Math.max(0.12, w.position.y - dt * 3.2); w.position.z = n.z - 0.85; w.rotation.x -= dt * 5; }
+      else { s.shot = null; this.restWarm(); }
+      back.position.z = -1.07 - Math.max(0, Math.sin(Math.min(1, Math.max(0, k - 0.2) / 0.5) * Math.PI)) * 0.22 * Math.exp(-Math.max(0, k - 0.2) * 3);
+    }
+    // Until you look somewhere yourself, your eyes follow the ball.
+    if (s.follow) { const b = this.ball.position, c0 = this.camAt(); s.yaw += (Math.atan2(-(b.x - c0.x), -(b.z - c0.z)) - s.yaw) * Math.min(1, dt * 2.5); s.pitch += (-0.1 - s.pitch) * Math.min(1, dt * 2); }
+    else if (s.goal) { s.yaw += (s.goal.yaw - s.yaw) * Math.min(1, dt * 5); s.pitch += (s.goal.pitch - s.pitch) * Math.min(1, dt * 5); }
+    const c = this.camAt();
+    this.cam.rotation.order = "YXZ";
+    this.cam.fov = 60; this.cam.updateProjectionMatrix();
+    this.cam.position.copy(c);
+    this.cam.rotation.set(s.pitch, s.yaw, 0);
+    this.cam.updateMatrixWorld();
+  }
+
   step(dt: number) {
     this.clock.value += dt;
+    if (this.sl) this.sideStep(dt);
     if (this.play >= 0) {
       const was = this.play;
       this.play += dt;
@@ -265,7 +397,7 @@ export class Stage {
     const want = { wait: 0.16, hold: 0.34, flight: 0.5, joy: 0.97, groan: 0.02 }[this.mood];
     this.hype.value += (want - this.hype.value) * Math.min(1, dt * (this.mood === "joy" ? 7 : 2.5));
     if (this.built?.ribbon && !this.calm) this.built.ribbon.offset.x -= dt * 0.012;
-    this.squad?.step(dt, this.play - HOLD);
+    if (!this.sl) this.squad?.step(dt, this.play - HOLD);
     this.refs?.step(dt);
     this.pulse(dt);
     const t = this.clock.value;
@@ -300,14 +432,13 @@ export class Stage {
       const yaw = bad === 2 ? Math.sin(t * 11) * 1.4 + t * 6 : bad ? Math.sin(t * 8.5) * Math.min(1, t * 1.5) * 0.45 : 0;
       const tip = bad === 2 ? t * 9 * Math.exp(-t * 0.6) : bad ? Math.cos(t * 6.3) * Math.min(1, t * 1.5) * 0.3 : 0;
       this.place(x, y, z, roll, yaw, tip);
-      // Chase from behind, always keeping the posts in frame.
+      // Trail the ball from behind and a little above, close enough to watch it turn over, with the posts kept in frame.
       if (!this.calm && f.reason !== "blocked") {
-        const goal = -this.yards * YARD;
-        const p = ease(Math.min(1, fl.t / Math.max(0.6, f.crossAt > 0 ? f.crossAt : 2.2)));
-        const z1 = Math.min(5.4, goal + 17);
-        this.cam.position.set(THREE.MathUtils.clamp(x * 0.25, -0.7, 0.7) * p, 2.35 + 1.5 * p, 5.4 + (z1 - 5.4) * p);
-        const tilt = THREE.MathUtils.degToRad(-5.5 + 10 * p + (this.mood === "joy" ? 4 : 0));
-        this.cam.rotation.x += (tilt - this.cam.rotation.x) * Math.min(1, dt * 5);
+        const goal = -this.yards * YARD, k = Math.min(1, dt * 3.4);
+        const want = this.tmp.set(THREE.MathUtils.clamp(x * 0.6, -4, 4), Math.max(2.35, y * 0.85 + 1.2), Math.min(5.4, Math.max(z + 9.5, goal + 11)));
+        this.cam.position.lerp(want, k);
+        this.aimAt.lerp(this.tmp2.set(x, y, z).lerp(this.tmp3.set(0, BAR + 1.5, goal), 0.22), Math.min(1, dt * 6));
+        this.cam.lookAt(this.aimAt);
       }
       const step = Math.floor(fl.t * 45) % this.trail.length;
       if (z < -0.5 && y > 0.3) {
@@ -342,6 +473,7 @@ export class Stage {
       const a = p.array as Float32Array, rain = this.weather.kind === "rain";
       const fall = (rain ? 20 : 2.6) * dt, wx = this.cond.windX * 0.447 * dt * (rain ? 0.7 : 1), wz = this.cond.windZ * 0.447 * dt;
       const cz = this.cam.position.z;
+      this.weather.pts.position.x = this.sl ? this.cam.position.x : 0;
       for (let i = 0; i < a.length; i += 3) {
         a[i] += wx + (rain ? 0 : Math.sin(t * 1.5 + i) * 0.006);
         a[i + 1] -= fall;
@@ -384,7 +516,7 @@ export class Stage {
   /** Camera rattle for this frame only. It never touches the aim, so a swipe always goes where it points. */
   private rattle() {
     const t = this.clock.value, over = Math.max(0, (this.noise - 0.42) / 0.58), thump = Math.exp(-this.beatAt * 6);
-    const a = !this.shake || this.calm || this.mood === "flight" ? 0 : over * over * (0.55 + thump * 0.75);
+    const a = !this.shake || this.calm || this.sl || this.mood === "flight" ? 0 : over * over * (0.55 + thump * 0.75);
     const w = (f: number, p: number) => Math.sin(t * f + p) * 0.6 + Math.sin(t * f * 1.73 + p * 2.1) * 0.4;
     return { x: w(71, 0) * 0.05 * a, y: w(83, 2) * 0.045 * a, pitch: w(64, 4) * 0.0062 * a, roll: w(53, 1) * 0.0085 * a };
   }
