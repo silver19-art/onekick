@@ -49,7 +49,7 @@ export default function Game() {
   const [last, setLast] = useState<Outcome | null>(null);
   const [famous, setFamous] = useState<Famous | null>(null);
   const [stars, setStars] = useState<Record<string, number>>({});
-  const [bench, setBench] = useState<{ call: string; warm: number; word: string } | null>(null);
+  const [bench, setBench] = useState<{ call: string; warm: number; word: string; net?: boolean } | null>(null);
   const benched = useRef(""), warm = useRef(0);
   const [said, setSaid] = useState<{ made: boolean; stars: number; text: string } | null>(null);
 
@@ -139,7 +139,7 @@ export default function Game() {
     warm.current = 0;
     const d = driveTo(career, yards);
     setBench({ call: d.calls[0], warm: 0, word: "" });
-    s.sideline(d.lines, { play(i) { setBench((b) => b && { ...b, call: d.calls[i] }); if (i > 0) sfx.gain(); }, done() { setBench(null); } });
+    s.sideline(d.lines, { play(i) { setBench((b) => b && { ...b, call: d.calls[i] }); if (i > 0) sfx.gain(); }, done() { setBench(null); } }, d.calls);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per game kick
   }, [ready, key, benchKey]);
   useEffect(() => { if (!benchKey) stage.current?.leaveSideline(); }, [benchKey]);
@@ -257,7 +257,7 @@ export default function Game() {
     const evs = e.nativeEvent.getCoalescedEvents?.() ?? [];
     const last = pts.current[pts.current.length - 1];
     for (const v of evs.length ? evs : [e.nativeEvent]) pts.current.push({ x: v.clientX, y: v.clientY, t: v.timeStamp });
-    if (side) { const now = pts.current[pts.current.length - 1]; stage.current?.lookAround(now.x - last.x, (now.y - last.y) * 0.4); return; }
+    if (side && !side.net) { const now = pts.current[pts.current.length - 1]; stage.current?.lookAround(now.x - last.x, (now.y - last.y) * 0.4); return; }
     trail.current?.setAttribute("points", pts.current.slice(-40).map((p) => `${p.x},${p.y}`).join(" "));
   };
   const up = (e: React.PointerEvent) => {
@@ -265,9 +265,11 @@ export default function Game() {
     pts.current = [];
     trail.current?.setAttribute("points", "");
     if (side) {
-      const s = stage.current, k = p.length > 1 ? readSwipe(p, canvas.current!.clientHeight) : null;
-      if (!s || !k || !s.facingNet) return;
-      if (p.length > 1) s.lookAround(-(p[p.length - 1].x - p[0].x), -(p[p.length - 1].y - p[0].y) * 0.4);
+      const s = stage.current;
+      if (!s) return;
+      if (!side.net) { if (s.facingNet) setBench((b) => b && { ...b, net: true }); return; }
+      const k = p.length > 1 ? readSwipe(p, canvas.current!.clientHeight) : null;
+      if (!k) { if (p.length > 3) setBench((b) => b && { ...b, word: "Swipe up through the ball." }); return; }
       const res = s.netKick(k);
       if (!res) return;
       sfx.warm();
@@ -344,13 +346,19 @@ export default function Game() {
           )}
           {done && <><div className="row duo"><button className="main" onClick={toCareer}>Career mode</button><button className="main" onClick={endless}>Endless</button></div><div className="pair"><button className="plain" onClick={openMoments}>Famous moments</button><button className="plain" onClick={() => setPanel("result")}>See today&apos;s kick</button></div></>}
           {side && (
-            <div className="bench career sideline" role="status">
-              <p className="split"><b>On the sideline</b><span>Warm-ups {side.warm}/3</span></p>
-              <p>{side.call}</p>
-              <p className="real">{side.word || "Drag to look around. Turn to your net and swipe up to warm up."}</p>
-              <div className="row"><button onClick={() => stage.current?.face("net")}>Go to the net</button><button onClick={() => stage.current?.face("field")}>Watch the drive</button></div>
-              <button className="main wide" onClick={skipBench}>Skip to the kick</button>
-            </div>
+            side.net
+              ? <div className="bench career sideline atnet" role="status">
+                  <p className="split"><b>At the net</b><span>Warm-ups {side.warm}/3</span></p>
+                  <p className="real">{side.word || "Swipe up anywhere below to kick into the net."}</p>
+                  <div className="row"><button onClick={() => { stage.current?.face("field"); setBench((b) => b && { ...b, net: false, word: "" }); }}>Watch the drive</button><button onClick={skipBench}>Skip to the kick</button></div>
+                </div>
+              : <div className="bench career sideline" role="status">
+                  <p className="split"><b>On the sideline</b><span>Warm-ups {side.warm}/3</span></p>
+                  <p>{side.call}</p>
+                  <p className="real">{side.word || "Drag to look around, or go to the net to warm up your leg."}</p>
+                  <div className="row"><button onClick={() => { stage.current?.face("net"); setBench((b) => b && { ...b, net: true, word: "" }); }}>Go to the net</button><button onClick={() => stage.current?.face("field")}>Watch the drive</button></div>
+                  <button className="main wide" onClick={skipBench}>Skip to the kick</button>
+                </div>
           )}
           {!side && mode === "career" && career && moment && (playing
             ? <CareerBar c={career} m={moment} last={last} onSnap={snap} onHub={() => setPanel("career")} onExit={back} />

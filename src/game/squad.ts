@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import { rng } from "@/lib/rules";
 import { CATCH, HOLD, RUSH } from "@/lib/physics";
+import { ballAt, spot, type Act, type Play } from "./drive";
 import { FOOT, SHIN, SPINE, THIGH, UPPER, helmetPaint, numberPatch, numberSheet, parts, type Kit } from "./player";
 
-type Role = "block" | "rush" | "edge" | "hold" | "snap";
+type Role = "block" | "rush" | "edge" | "hold" | "snap" | "back" | "deep";
 /** Joint angles in radians. Limbs: negative swings forward. Knees bend positive, elbows negative. */
 type Pose = { lean: number; head: number; legL: number; kneeL: number; legR: number; kneeR: number; wide: number; armL: number; elbowL: number; armR: number; elbowR: number; out: number };
 const both = (lean: number, head: number, leg: number, knee: number, wide: number, arm: number, elbow: number, out = 0.15): Pose => ({ lean, head, legL: leg, kneeL: knee, legR: leg, kneeR: knee, wide, armL: arm, elbowL: elbow, armR: arm, elbowR: elbow, out });
@@ -23,9 +24,18 @@ const JUMP = both(0.02, -0.25, 0.1, 0.45, 0.1, -3.0, -0.12, 0.12);
 const STAND = both(0.06, 0, -0.05, 0.1, 0.1, 0.05, -0.25, 0.16);
 const DEJECT = both(0.3, 0.4, -0.08, 0.15, 0.12, -0.95, -1.5, 0.45);
 const HANDS_UP = both(-0.06, -0.3, -0.05, 0.12, 0.14, -2.95, -0.1, 0.35);
+/** Two-point stance for receivers and backs, and the linebacker's ready crouch. */
+const STANCE = both(0.5, -0.45, -0.55, 0.8, 0.14, -0.35, -1.0, 0.12);
+const LB_SET = both(0.42, -0.35, -0.5, 0.75, 0.22, -0.55, -1.2, 0.25);
+const QB_SET: Pose = { ...STAND, lean: 0.12, armL: -0.7, elbowL: -1.2, armR: -0.7, elbowR: -1.25 };
+const DOWN = both(1.35, -0.45, -1.25, 2.05, 0.28, -1.35, -0.4, 0.3);
+const runPose = (ph: number, amt: number, lean = 0.3): Pose => {
+  const r = Math.sin(ph) * amt;
+  return { lean: lean * amt + 0.05, head: -0.25 * amt, legL: -0.3 * amt - r * 0.9, kneeL: 0.2 + 0.5 * amt + Math.max(0, -r) * 1.1, legR: -0.3 * amt + r * 0.9, kneeR: 0.2 + 0.5 * amt + Math.max(0, r) * 1.1, wide: 0.05, armL: r * 0.9 - 0.2, elbowL: -1.45, armR: -r * 0.9 - 0.2, elbowR: -1.45, out: 0.12 };
+};
 
 type Man = {
-  role: Role; x: number; z: number; lag: number; slot: number; team: Team; pose: Pose;
+  role: Role; x: number; z: number; lag: number; ph: number; yaw: number; px: number; pz: number; slot: number; team: Team; pose: Pose;
   root: THREE.Object3D; hips: THREE.Object3D; torso: THREE.Object3D; head: THREE.Object3D;
   arms: [THREE.Object3D, THREE.Object3D]; elbows: [THREE.Object3D, THREE.Object3D];
   legs: [THREE.Object3D, THREE.Object3D]; knees: [THREE.Object3D, THREE.Object3D];
@@ -53,12 +63,18 @@ export class Squad {
   qb = false;
   /** Moves the whole formation up or down the field, for the drive. */
   shift = 0;
+  /** During a drive: the play being run, with step's held as seconds since the snap. */
+  drive: Play | null = null;
+  /** Where the football is during a drive play, in the scene. */
+  ball = new THREE.Vector3();
+  ballFlying = false;
 
   constructor(home: Kit, away: Kit, blob: THREE.Texture) {
-    const ours: [Role, number, number][] = [["snap", 0, LOS - 0.2], ...[-3.9, -2.95, -2, -1.05, 1.05, 2, 2.95, 3.9].map((x): [Role, number, number] => ["block", x, LOS]), ["hold", -0.92, -0.12]];
-    const theirs: [Role, number, number][] = [...[-3.4, -2.45, -1.5, -0.5, 0.5, 1.5, 2.45, 3.4].map((x): [Role, number, number] => ["rush", x, LOS - 1.5]), ["edge", -5.3, LOS - 1.3], ["edge", 5.3, LOS - 1.3]];
-    this.team(home, ours, [58, 71, 64, 77, 52, 66, 73, 60, 85, 14], true);
-    this.team(away, theirs, [92, 55, 98, 90, 74, 99, 51, 94, 23, 31], false);
+    // The 11th man on each side only plays during a drive (running back, deep safety); the field goal unit is ten plus the kicker.
+    const ours: [Role, number, number][] = [["snap", 0, LOS - 0.2], ...[-3.9, -2.95, -2, -1.05, 1.05, 2, 2.95, 3.9].map((x): [Role, number, number] => ["block", x, LOS]), ["hold", -0.92, -0.12], ["back", 0, 0]];
+    const theirs: [Role, number, number][] = [...[-3.4, -2.45, -1.5, -0.5, 0.5, 1.5, 2.45, 3.4].map((x): [Role, number, number] => ["rush", x, LOS - 1.5]), ["edge", -5.3, LOS - 1.3], ["edge", 5.3, LOS - 1.3], ["deep", 0, 0]];
+    this.team(home, ours, [58, 11, 81, 64, 77, 52, 66, 87, 84, 14, 28], true);
+    this.team(away, theirs, [24, 92, 98, 54, 50, 99, 51, 21, 31, 33, 94], false);
     this.shade = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1.2).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: blob, color: "#000", transparent: true, opacity: 0.32, depthWrite: false }), this.men.length);
     this.shade.frustumCulled = false;
     this.root.add(this.shade);
@@ -96,7 +112,8 @@ export class Squad {
     spots.forEach(([role, x, z], slot) => {
       const root = o(), hips = o(), torso = o(), head = o();
       const arms: Man["arms"] = [o(), o()], elbows: Man["elbows"] = [o(), o()], legs: Man["legs"] = [o(), o()], knees: Man["knees"] = [o(), o()];
-      const size = role === "hold" || role === "edge" ? 1 : 1.05 + r() * 0.05, bulk = role === "hold" || role === "edge" ? 1 : 1.1 + r() * 0.08;
+      const light = role === "hold" || role === "edge" || role === "back" || role === "deep" || (ours ? slot === 1 || slot === 2 || slot === 8 : slot === 0 || slot === 7 || slot === 3 || slot === 4 || slot === 6);
+      const size = light ? 1 : 1.05 + r() * 0.05, bulk = light ? 1 : 1.1 + r() * 0.08;
       root.scale.set(size * bulk, size, size * bulk);
       root.rotation.y = role === "hold" ? 1.45 : ours ? Math.PI : 0;
       root.add(hips);
@@ -118,7 +135,7 @@ export class Squad {
       team.neck.setColorAt(slot, tone);
       for (let i = 0; i < 2; i++) { team.arm.setColorAt(slot * 2 + i, tone); team.hand.setColorAt(slot * 2 + i, tone); team.glove.setColorAt(slot * 2 + i, role === "hold" ? tone : white); }
       this.root.add(root);
-      this.men.push({ role, x, z, lag: r(), slot, team, pose: { ...READY }, root, hips, torso, head, arms, elbows, legs, knees });
+      this.men.push({ role, x, z, lag: r(), ph: r() * 6, yaw: root.rotation.y, px: x, pz: z, slot, team, pose: { ...READY }, root, hips, torso, head, arms, elbows, legs, knees });
     });
   }
 
@@ -142,6 +159,24 @@ export class Squad {
   kicked(blocked: boolean) { this.after = 0; this.blocked = blocked; }
   celebrate() { this.joy = true; }
 
+  private act(a: Act, m: Man, mine: boolean, amt: number, churn: (p: Pose, size: number) => Pose): Pose {
+    const role = m.role, slot = m.slot;
+    if (a === "set") {
+      if (mine) return role === "snap" ? SNAPPER : role === "hold" ? QB_SET : [3, 4, 5, 6].includes(slot) ? READY : STANCE;
+      return [1, 2, 5, 10].includes(slot) ? THREE_POINT : LB_SET;
+    }
+    if (a === "block") return churn(PUSH, 0.16);
+    if (a === "rush") return churn(PUSH, 0.24);
+    if (a === "run") return runPose(m.ph, Math.max(0.35, amt));
+    if (a === "drop") return { ...runPose(m.ph, Math.max(0.3, amt) * 0.7, -0.4), lean: 0.1 };
+    if (a === "carry") return { ...runPose(m.ph, Math.max(0.4, amt)), armR: -0.55, elbowR: -2.0, out: 0.1 };
+    if (a === "catch") return { ...runPose(m.ph, Math.max(0.35, amt) * 0.8), armL: -2.5, elbowL: -0.35, armR: -2.4, elbowR: -0.4, head: -0.5 };
+    if (a === "throw") return { ...QB_SET, lean: 0.05, armR: -2.75, elbowR: -1.35, armL: -1.2, elbowL: -0.6 };
+    if (a === "hand") return { ...QB_SET, armL: -1.35, elbowL: -0.3, armR: -1.3, elbowR: -0.35, lean: 0.3 };
+    if (a === "down") return DOWN;
+    return STAND;
+  }
+
   /** held: seconds since the hold. Below -HOLD nobody has moved yet. dt 0 jumps straight to the pose. */
   step(dt: number, held: number) {
     this.t += dt;
@@ -153,7 +188,22 @@ export class Squad {
       const { role, root } = m, theirs = role === "rush" || role === "edge", beat = this.t * 9 + m.lag * 6;
       let x = m.x, z = m.z, y = 0, want: Pose;
       const churn = (p: Pose, size: number): Pose => { const s = Math.sin(beat) * size; return { ...p, legL: p.legL - s, kneeL: p.kneeL + Math.max(0, s) * 0.9, legR: p.legR + s, kneeR: p.kneeR + Math.max(0, -s) * 0.9 }; };
-      if (role === "hold" && this.qb) { want = since > 0.35 && since < 1.4 ? { ...STAND, armR: -2.6, elbowR: -1.2, lean: 0.15 } : STAND; x = 0; z = -1.9; root.rotation.y = Math.PI; }
+      const d = this.drive;
+      if (d) {
+        const mine = !theirs && role !== "deep", team = mine ? "o" : "d";
+        const at = spot(team, m.slot, held, d), back = spot(team, m.slot, held - 0.05, d);
+        x = at.x; z = at.z;
+        const vx = (at.x - back.x) / 0.05, vz = (at.z - back.z) / 0.05, speed = Math.hypot(vx, vz);
+        m.ph += speed * dt * 2.8;
+        const amt = Math.min(1, speed / 6);
+        const face = mine ? Math.PI : 0;
+        const turn = speed > 0.8 && at.act !== "drop" && at.act !== "block" && at.act !== "rush" ? Math.atan2(vx, vz) : at.act === "stand" || at.act === "down" ? m.yaw : face;
+        let dy = turn - m.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        m.yaw += dt === 0 ? dy : dy * Math.min(1, dt * 9);
+        root.rotation.y = m.yaw;
+        want = this.act(at.act, m, mine, amt, churn);
+      } else {
+      if (role === "hold" && this.qb && !d) { want = since > 0.35 && since < 1.4 ? { ...STAND, armR: -2.6, elbowR: -1.2, lean: 0.15 } : STAND; x = 0; z = -1.9; root.rotation.y = Math.PI; }
       else if (role === "hold") { want = since < CATCH ? this.target : this.hold; root.rotation.y = -1.45 * this.side; }
       else if (role === "snap") want = live && since > 0.34 ? churn(PUSH, 0.12) : live ? FIRE : SNAPPER;
       else if (role === "block") want = live ? churn(PUSH, 0.16) : READY;
@@ -176,6 +226,8 @@ export class Squad {
       if (!theirs && kick >= 0.8 && role !== "hold") want = this.joy ? HANDS_UP : this.blocked ? DEJECT : STAND;
       if (role === "hold" && this.joy) want = { ...HANDS_UP, lean: 0 };
       if ((theirs ? this.blocked : this.joy) && kick >= 0.8) y = Math.abs(Math.sin(beat * 0.8)) * 0.16;
+      if (role === "back" || role === "deep") { want = STAND; y = -40; }
+      }
 
       const p = m.pose;
       for (const k of Object.keys(p) as (keyof Pose)[]) p[k] += (want[k] - p[k]) * (role === "snap" && live && since < 0.34 && dt > 0 ? 1 - Math.exp(-dt * 26) : ease);
@@ -208,7 +260,8 @@ export class Squad {
     for (const T of new Set(this.men.map((m) => m.team))) for (const i of Object.values(T)) i.instanceMatrix.needsUpdate = true;
     this.shade.instanceMatrix.needsUpdate = true;
 
-    this.leg.visible = kick >= 0 && kick < 0.36 && !this.blocked;
+    if (this.drive) { const b = ballAt(held, this.drive); this.ball.set(b.x, b.y, b.z + this.shift); this.ballFlying = b.flying; }
+    this.leg.visible = !this.drive && kick >= 0 && kick < 0.36 && !this.blocked;
     if (this.leg.visible) {
       const u = Math.min(1, kick / 0.22);
       this.leg.rotation.x = 0.7 - 2.2 * u;

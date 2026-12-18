@@ -6,6 +6,7 @@ import { Refs } from "./refs";
 import { LOOKS, NET, buildStadium, onGrass, pad, tex, type Built, type Look } from "./stadium";
 import { Squad } from "./squad";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { makePlay } from "./drive";
 import { BAR, CATCH, HALF, HOLD, RUSH, TOP, YARD, type Flight } from "@/lib/physics";
 
 const TRAIL: Record<string, string> = { leather: "#ffffff", white: "#cfe0ff", gold: "#ffcf3f", ice: "#7fe3ff", fire: "#ff6a1f", galaxy: "#b884ff" };
@@ -259,13 +260,13 @@ export class Stage {
   }
 
   /* ---------- the sideline: watch the drive, warm up into the net ---------- */
-  private sl: { t: number; i: number; lines: number[]; yaw: number; pitch: number; to: THREE.Vector3; from: THREE.Vector3; ev: { play(i: number): void; done(): void }; warm: THREE.Object3D; net: THREE.Group; shot: { t: number; dx: number; up: number } | null; spin: number; follow: boolean; goal: { yaw: number; pitch: number } | null } | null = null;
+  private sl: { t: number; i: number; lines: number[]; calls: string[]; yaw: number; pitch: number; to: THREE.Vector3; from: THREE.Vector3; ev: { play(i: number): void; done(): void }; warm: THREE.Object3D; net: THREE.Group; shot: { t: number; dx: number; up: number } | null; spin: number; follow: boolean; goal: { yaw: number; pitch: number } | null } | null = null;
   private static PLAY = 6.5;
   private line(l: number) { return -this.yards * YARD + (10 + l) * YARD; }
   /** Just off the field, in front of the bench (the bench starts about 27 m out). */
   private camAt() { return new THREE.Vector3(-25.4, 1.72, -4.6); }
   /** First person on the home sideline while the offense drives. lines: yards from the goal at each snap, ending where the kick is. */
-  sideline(lines: number[], ev: { play(i: number): void; done(): void }) {
+  sideline(lines: number[], ev: { play(i: number): void; done(): void }, calls: string[] = []) {
     this.leaveSideline();
     this.venue.rotation.y = 0;
     this.venue.updateMatrixWorld(true);
@@ -291,16 +292,18 @@ export class Stage {
     net.position.set(c.x - 0.3, 0, c.z - 3.4);
     net.userData.back = back;
     this.scene.add(net, warm);
-    this.squad!.qb = true;
-    this.sl = { t: 0, i: 0, lines, yaw: -1.45, pitch: -0.08, to: new THREE.Vector3(), from: new THREE.Vector3(), ev, warm, net, shot: null, spin: 0, follow: true, goal: null };
+    this.squad!.qb = false;
+    this.sl = { t: 0, i: 0, lines, calls, yaw: -1.45, pitch: -0.08, to: new THREE.Vector3(), from: new THREE.Vector3(), ev, warm, net, shot: null, spin: 0, follow: true, goal: null };
     this.restWarm();
     this.snapAt(0);
     ev.play(0);
   }
   private restWarm() { const s = this.sl!; s.warm.position.set(s.net.position.x, 0.2, s.net.position.z + 2.7); s.warm.rotation.set(-0.2, 0, 0); s.warm.scale.setScalar(1); }
   private snapAt(i: number) {
-    const s = this.sl!, z = this.line(s.lines[i]);
+    const s = this.sl!, z = this.line(s.lines[i]), last = i >= s.lines.length - 1;
     this.squad!.shift = z + 6.4;
+    // Every snap but the last is a real play from scrimmage; the last one lines up the field goal unit.
+    this.squad!.drive = last ? null : makePlay(s.calls[i + 1] ?? "", s.lines[i] - s.lines[i + 1], i * 31 + s.lines[i]);
     this.squad!.lineUp();
     this.place(0, 0, z, 0);
     this.ball.scale.setScalar(1.15);
@@ -312,6 +315,7 @@ export class Stage {
     this.scene.remove(s.net, s.warm);
     free(s.net);
     this.squad!.qb = false;
+    this.squad!.drive = null;
     this.squad!.shift = 0;
     this.squad!.lineUp();
     this.venue.rotation.y = this.angle;
@@ -345,21 +349,16 @@ export class Stage {
     const s = this.sl!, P = Stage.PLAY;
     s.t += dt;
     const into = s.t - s.i * P, last = s.i >= s.lines.length - 1;
-    // Each play: line up, snap, a pass downfield, then the ball is spotted.
-    const held = last ? -9 : into - 2.4 - 0.74;
-    this.squad!.step(dt, held);
+    // Each play: about two and a half seconds to line up, then the snap and the play itself.
+    const since = into - 2.4;
+    this.squad!.step(dt, last ? -9 : since);
     if (!last) {
-      const z0 = this.line(s.lines[s.i]), z1 = this.line(s.lines[s.i + 1]);
-      if (into < 2.4) this.place(0, 0, z0, 0);
-      else if (into < 2.85) { const u = (into - 2.4) / 0.45; this.place(0, 0.1 + u * 0.9, z0 + u * 1.9 * YARD * 2.2, u * 6); }
-      else if (into < 4.25) {
-        if (!s.to.lengthSq()) { s.from.set(0, 1.1, z0 + 4.2); s.to.set((this.clock.value * 7919 % 1) * 30 - 15, 1.2, z1); }
-        const u = (into - 2.85) / 1.4, h = 4 + Math.abs(z1 - z0) * 0.12;
-        this.place(s.from.x + (s.to.x - s.from.x) * u, s.from.y + (s.to.y - s.from.y) * u + Math.sin(u * Math.PI) * h, s.from.z + (s.to.z - s.from.z) * u, 0, u * 40, 0);
-      } else this.place(s.to.x, 0, z1, 0);
-      this.ball.scale.setScalar(1.15);
-      if (into >= 4.25 && into - dt < 4.25) this.cheer = 0.6;
-      if (into >= P) { s.i++; s.to.set(0, 0, 0); this.snapAt(s.i); s.ev.play(s.i); }
+      const sq = this.squad!, b = sq.ball, d = sq.drive!;
+      // A thrown ball spirals nose first; otherwise it is tucked or on the grass.
+      const spin = sq.ballFlying ? since * 3 : 0;
+      this.place(b.x, b.y, b.z, spin, 0, sq.ballFlying ? since * 28 : 0, 0);
+      if (since >= d.endAt && since - dt < d.endAt) this.cheer = 0.6;
+      if (into >= P) { s.i++; this.snapAt(s.i); s.ev.play(s.i); }
     } else if (into > 2.2) { const ev = s.ev; this.leaveSideline(); ev.done(); return; }
     // Warm-up ball
     if (s.shot) {
