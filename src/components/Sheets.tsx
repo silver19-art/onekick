@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PUBLIC_SITE } from "@/lib/site";
-import { leaders, setName, type Prefs, type Session } from "@/game/save";
-import type { Kick, Leader } from "@/lib/store";
+import { crewDo, crews, leaders, setName, type Prefs, type Session } from "@/game/save";
+import type { Crew, Kick, Leader, Recent } from "@/lib/store";
+import { drawCard, grid, sharePicture } from "./card";
 import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, scenarioFor, scoreFor, kickerType, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
 
 export function Wind({ cond }: { cond: Conditions }) {
@@ -36,12 +37,13 @@ function detail(k: Kick) {
   if (k.hitPost) return `${k.yards} yards, and the post said no.`;
   return `${k.yards} yards, missed by ${inches(k.feet)}.`;
 }
-export function shareText(k: Kick, streak: number, lost: number, url: string) {
+export function shareText(k: Kick, streak: number, lost: number, url: string, recent: Recent = []) {
   const c = conditionsFor(k.day);
   const l = [`One Kick #${gameNumber(k.day)} 🏈`, `${k.yards} yards, ${scenarioFor(k.day).tag}`, `${windSpeed(c)} mph wind${c.sky === "clear" ? "" : `, ${skyWords[c.sky].toLowerCase()}`}`];
   if (k.made) l.push(`✅ ${headline(k)} Streak: ${streak}`);
   else l.push(`❌ ${headline(k)}${k.feet ? ` by ${inches(k.feet)}` : ""}.${lost ? ` ${lost}-day streak, gone.` : ""}`);
   l.push(`${scoreFor(k)}/1000, "${kickerType(k)}"`);
+  if (recent.length > 1) l.push(grid(recent.slice(-10)));
   if (url) l.push(url);
   return l.join("\n");
 }
@@ -81,7 +83,11 @@ export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadi
   const k = p.ses.kick!, { streak, best, name } = p.ses.player, st = p.ses.stats;
   const [said, say] = useState("");
   const lost = k.made ? 0 : k.yards - START;
-  const share = () => send(shareText(k, streak, lost, home()), say);
+  const [pic, sayPic] = useState("");
+  const text = shareText(k, streak, lost, home(), p.ses.recent);
+  const share = () => send(text, say);
+  const picture = async () => { sayPic("…"); try { await sharePicture(await drawCard(k, streak, p.ses.recent ?? [k.made], headline(k), home()), text, sayPic); } catch { sayPic("Couldn't make it"); } sayPic((x) => (x === "…" ? "" : x)); };
+  const rank = p.ses.rank, beat = rank ? Math.round((rank.below / (rank.total - 1)) * 100) : null;
   const tomorrow = distanceFor(streak);
   return (
     <Sheet title={headline(k)} onClose={p.onClose} tone={k.made ? "good" : "miss"}>
@@ -98,10 +104,13 @@ export function Result(p: { ses: Session; unsaved: boolean; fresh: (Ball | Stadi
           <p>{st.kicks === 1 ? "You're the first to kick today." : `${st.makes.toLocaleString()} of ${st.kicks.toLocaleString()} players made it today (${Math.round((st.makes / st.kicks) * 100)}%).`}</p>
         </div>
       )}
+      {k.made && beat !== null && beat > 0 && <p className="next">Your {streak}-day streak is longer than {beat}% of the live streaks out there.</p>}
+      {(p.ses.recent?.length ?? 0) > 1 && <p className="grid" aria-label="Your last kicks">{grid(p.ses.recent!.slice(-10))}</p>}
       {p.unsaved && <p className="warn">This kick hasn&apos;t saved yet. Reopen the page today with a connection and it will send.</p>}
       {p.fresh.length > 0 && <p className="won"><span>Unlocked: {p.fresh.map((f) => f.name).join(", ")}</span><button onClick={p.onLocker}>Open locker</button></p>}
       {p.ses.mode === "online" && !name && <NameForm onName={p.onName} />}
-      <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={p.onEndless}>Endless</button><button onClick={p.onCareer}>Career</button></div>
+      <div className="row"><button className="main" onClick={share}>{said || "Share"}</button><button onClick={picture}>{pic || "Share image"}</button></div>
+      <div className="row"><button onClick={p.onEndless}>Endless</button><button onClick={p.onCareer}>Career</button></div>
       <Remind />
       <p className="next">Next kick in <Countdown />{p.ses.mode === "online" && name && <button className="link" onClick={p.onLeaders}>See the leaders</button>}</p>
     </Sheet>
@@ -139,7 +148,7 @@ function NameForm({ onName }: { onName: (n: string) => void }) {
 const SWATCH: Record<string, string> = {
   leather: "#8f4722", white: "#eef3ff", gold: "#f2b21c", ice: "#8fdcff", fire: "linear-gradient(#ffd43a,#ff5a14 55%,#b3160c)", galaxy: "linear-gradient(135deg,#e0508c,#3b1d8f 50%,#2e7dff)",
   primetime: "linear-gradient(#04060f,#25304a 30%,#5a5f6b 31%,#8a4a35 60%,#b03f1c 61% 68%,#4a8a3a 69%)",
-  hometown: "linear-gradient(#0c1533,#c9744f 52%,#15182a 53% 66%,#4d8a3b 67%)", bowl: "linear-gradient(#23386f,#ffb169 40%,#5d4260 41% 50%,#7d1626 51% 68%,#4f8f3c 69%)", downtown: "linear-gradient(#070818,#4b3560 35%,#1b1b33 36% 50%,#0c6673 51% 68%,#478a40 69%)", moon: "linear-gradient(#000003,#0a0f1e 60%,#8d9098 61%)",
+  hometown: "linear-gradient(#0c1533,#c9744f 52%,#15182a 53% 66%,#4d8a3b 67%)", bowl: "linear-gradient(#23386f,#ffb169 40%,#5d4260 41% 50%,#7d1626 51% 68%,#4f8f3c 69%)", downtown: "linear-gradient(#070818,#4b3560 35%,#1b1b33 36% 50%,#0c6673 51% 68%,#478a40 69%)", moon: "linear-gradient(#000003,#0a0f1e 60%,#8d9098 61%)", dome: "linear-gradient(#2c3038,#4a505c 30%,#1f5f97 31% 50%,#0076b6 51% 68%,#4a7a3c 69%)",
 };
 export function Locker({ prefs, best, change, onClose }: { prefs: Prefs; best: number; change: (p: Partial<Prefs>) => void; onClose: () => void }) {
   const set = (title: string, list: (Ball | Stadium)[], slot: "ball" | "stadium") => (
@@ -163,24 +172,48 @@ export function Locker({ prefs, best, change, onClose }: { prefs: Prefs; best: n
     </fieldset>{set("Balls", BALLS, "ball")}{set("Stadiums", STADIUMS, "stadium")}</Sheet>;
 }
 
-export function Leaders({ online, onClose }: { online: boolean; onClose: () => void }) {
-  const [tab, go] = useState<"now" | "ever" | "endless">("now");
+export function Leaders({ online, start, onClose }: { online: boolean; start?: "friends"; onClose: () => void }) {
+  const [tab, go] = useState<"now" | "ever" | "endless" | "friends">(start ?? "now");
   const [d, set] = useState<{ now: Leader[]; ever: Leader[]; endless: Leader[] } | null>(null);
   const [bad, fail] = useState(false);
   useEffect(() => { if (online) leaders().then(set, () => fail(true)); }, [online]);
-  const list = d?.[tab];
+  const list = tab === "friends" ? null : d?.[tab];
   return (
-    <Sheet title="Longest streaks" onClose={onClose}>
+    <Sheet title={tab === "friends" ? "Friends" : "Longest streaks"} onClose={onClose}>
       {!online ? <p className="lead">The shared leaderboard turns on when the game goes live. Until then your streak stays on this device.</p> : (
         <>
-          <div className="tabs"><button aria-pressed={tab === "now"} onClick={() => go("now")}>Alive now</button><button aria-pressed={tab === "ever"} onClick={() => go("ever")}>All time</button><button aria-pressed={tab === "endless"} onClick={() => go("endless")}>Endless</button></div>
-          {bad && <p className="lead">Couldn&apos;t load the leaders. Close this and try again.</p>}
-          {!bad && !d && <p className="lead">Loading…</p>}
+          <div className="tabs"><button aria-pressed={tab === "now"} onClick={() => go("now")}>Alive now</button><button aria-pressed={tab === "ever"} onClick={() => go("ever")}>All time</button><button aria-pressed={tab === "endless"} onClick={() => go("endless")}>Endless</button><button aria-pressed={tab === "friends"} onClick={() => go("friends")}>Friends</button></div>
+          {tab === "friends" && <Friends />}
+          {tab !== "friends" && bad && <p className="lead">Couldn&apos;t load the leaders. Close this and try again.</p>}
+          {tab !== "friends" && !bad && !d && <p className="lead">Loading…</p>}
           {list?.length === 0 && <p className="lead">Nobody&apos;s on the board yet. Make a kick, add your name, and you&apos;re first.</p>}
           {!!list?.length && <ol className="board">{list.map((l, i) => <li key={i} className={l.you ? "you" : ""}><span>{i + 1}</span><b>{l.name}{l.you && " (you)"}</b><em>{l.n} {tab === "endless" ? "in a row" : l.n === 1 ? "day" : "days"}</em></li>)}</ol>}
         </>
       )}
     </Sheet>
+  );
+}
+
+/** Private boards for a group of friends, joined through a link. */
+function Friends() {
+  const [list, set] = useState<Crew[] | null>(null), [err, fail] = useState(""), [wait, hold] = useState(false), [said, say] = useState<Record<string, string>>({});
+  useEffect(() => { crews().then(set, () => fail("Couldn't load your boards. Close this and try again.")); }, []);
+  const act = async (b: Parameters<typeof crewDo>[0]) => { hold(true); fail(""); try { set((await crewDo(b)).crews); } catch (e) { fail((e as Error).message); } hold(false); };
+  const invite = (code: string) => send(`Join my One Kick friends board. One kick a day, longest streak wins 🏈\n${home()}?crew=${code}`, (t) => say((o) => ({ ...o, [code]: t })));
+  if (!list) return <p className="lead">{err || "Loading…"}</p>;
+  return (
+    <>
+      {err && <p className="warn" role="alert">{err}</p>}
+      {list.length === 0 && <p className="lead">Start a board, send the link to your friends, and see who keeps their streak alive. Anyone with the link can join.</p>}
+      {list.map((c) => (
+        <section className="crew" key={c.code}>
+          <ol className="board">{c.members.map((m, i) => <li key={i} className={m.you ? "you" : ""}><span>{m.today === null ? "·" : m.today ? "✅" : "❌"}</span><b>{m.name ?? (m.you ? "You" : "No name yet")}{m.you && m.name && " (you)"}</b><em>{m.n} {m.n === 1 ? "day" : "days"}</em></li>)}</ol>
+          <div className="row"><button className="main" onClick={() => invite(c.code)}>{said[c.code] || "Invite friends"}</button><button disabled={wait} onClick={() => act({ leave: c.code })}>Leave</button></div>
+        </section>
+      ))}
+      {list.length < 10 && <div className="row"><button className={list.length ? "" : "main"} disabled={wait} onClick={() => act({ create: true })}>Start a {list.length ? "new " : ""}friends board</button></div>}
+      <p className="next">✅ made today, ❌ missed, · not kicked yet. Add a name so friends know it&apos;s you.</p>
+    </>
   );
 }
 
@@ -194,6 +227,8 @@ export function Rules({ shake, onShake, sound, onSound, onClose }: { shake: bool
         <li>Watch the crowd meter. The longer you wait, the louder it gets, and the more the stadium shakes.</li>
         <li>Endless mode moves you to random spots until you miss. Play it as often as you like.</li>
         <li>Career mode takes you from a college tryout to the pros. Your kicks keep your job.</li>
+        <li>Famous moments puts you in real kicks from history. Every Monday a new moment of the week comes up for everyone.</li>
+        <li>Start a friends board under Leaders and send the link. Longest streak wins.</li>
         <li>Wind pushes the ball, so aim into it. Everyone gets the same weather each day.</li>
       </ul>
       <div className="row"><button aria-pressed={sound} onClick={() => onSound(!sound)}>Sound {sound ? "on" : "off"}</button><button aria-pressed={shake} onClick={() => onShake(!shake)}>Shake {shake ? "on" : "off"}</button></div>

@@ -126,6 +126,7 @@ export const STADIUMS: Stadium[] = [
   { id: "primetime", name: "Prime time", need: 0 },
   { id: "hometown", name: "Hometown", need: 0 },
   { id: "bowl", name: "The bowl", need: 5 },
+  { id: "dome", name: "The dome", need: 10 },
   { id: "downtown", name: "Downtown", need: 15 },
   { id: "moon", name: "The moon", need: 30 },
 ];

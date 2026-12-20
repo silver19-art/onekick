@@ -13,8 +13,10 @@ export async function POST(req: Request) {
   const late = b.day === day - 1 && dayKey(Date.now() - 120_000) === b.day;
   if (b.day !== day && !late) return Response.json({ error: "wrong day" }, { status: 409 });
   try {
-    const db = await s;
-    return Response.json(await db.kick(await ensureId(), b.day, { aim: b.aim, power: b.power, curve: b.curve, late: b.late === true }));
+    const db = await s, id = await ensureId();
+    const out = await db.kick(id, b.day, { aim: b.aim, power: b.power, curve: b.curve, late: b.late === true });
+    const [recent, rank] = await Promise.all([db.recent(id, b.day), db.rank(id, b.day)]);
+    return Response.json({ ...out, recent, rank });
   } catch (e) {
     console.error("kick", e);
     return Response.json({ error: "unavailable" }, { status: 503 });

@@ -3,11 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BURSTS } from "@/game/fireworks";
 import { Stage } from "@/game/stage";
 import { ambience, loadAudio, setRoar, setSound, sfx, wakeAudio } from "@/game/audio";
-import { type Prefs, type Session, addLegend, finishRun, loadStars, saveStar, loadCareer, loadPrefs, saveCareer, open, record, savePrefs } from "@/game/save";
+import { type Prefs, type Session, addLegend, crewDo, weekKick, weekStats, finishRun, loadStars, saveStar, loadCareer, loadPrefs, saveCareer, open, record, savePrefs } from "@/game/save";
 import { readSwipe, simulate, type KickInput, type Pt } from "@/lib/physics";
 import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spotWords, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
 import { driveTo, count, legacy, nextKick, proYears, settle, teamOf, tune, type Career, type Outcome } from "@/lib/career";
-import { MOMENTS, sceneOf, starsFor, type Moment as Famous } from "@/lib/moments";
+import { MOMENTS, sceneOf, starsFor, weeklyMoment, type Moment as Famous } from "@/lib/moments";
 import { MomentBar, Moments } from "./Moments";
 import { Modes } from "./Sheets";
 import { Install, shouldTip } from "./Install";
@@ -62,6 +62,12 @@ export default function Game() {
   const [bench, setBench] = useState<{ call: string; warm: number; word: string; net?: boolean } | null>(null);
   const benched = useRef(""), warm = useRef(0);
   const [said, setSaid] = useState<{ made: boolean; stars: number; text: string } | null>(null);
+  // The other side calls timeout before the first try at an iced moment.
+  const icedLeft = useRef(false);
+  const [iced, setIced] = useState(false);
+  const [week, setWeek] = useState<{ kicks: number; makes: number } | null>(null);
+  const [weekNow, setWeekNow] = useState<{ kicks: number; makes: number } | null>(null);
+  const [friends, setFriends] = useState(false);
 
   const day = ses?.day ?? 0;
   const streak = ses ? liveStreak(ses.player, day) : 0;
@@ -84,7 +90,12 @@ export default function Game() {
     open().then((s) => {
       setSes(s);
       setMode("daily");
-      if (s.kick) setPanel("result");
+      // A friend's invite link: join their board, then show it.
+      const code = new URLSearchParams(location.search).get("crew");
+      if (code && s.mode === "online") {
+        history.replaceState(null, "", location.pathname);
+        crewDo({ join: code.toUpperCase() }).then(() => { setFriends(true); setPanel("leaders"); }, () => setPanel(s.kick ? "result" : null));
+      } else if (s.kick) setPanel("result");
     }).catch(() => setMode("failed"));
   }, []);
 
@@ -137,7 +148,7 @@ export default function Game() {
     if (!ready || !prefs || flying) return;
     const heat = fame ? 0.9 : moment ? moment.heat : mode === "practice" ? 0.25 : Math.min(1, spot ? 0.3 + run.n * 0.07 : 0.4 + streak * 0.02 + (yards - 20) / 120);
     const side = career && moment ? { team: teamOf(career.team), foe: moment.foe, stadium: career.stage === "pro" ? "primetime" : "bowl" } : null;
-    stage.current?.set({ heat, yards, angle, cond, stadium: prefs.stadium, ...side, ball: prefs.ball, foot: prefs.foot, scene });
+    stage.current?.set({ heat, yards, angle, cond, stadium: fame?.dome ? "dome" : prefs.stadium, ...side, ball: prefs.ball, foot: prefs.foot, scene });
     phase.current = "set";
     // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands in for the conditions object
   }, [ready, key, flying]);
@@ -205,7 +216,13 @@ export default function Game() {
     const f = tuned ? simulate(tuned[0], yards, tuned[1], angle) : simulate(input, yards, cond, angle);
     const told = career && moment ? settle(career, f) : null;
     if (told) saveCareer(told.career);
-    if (fame) {
+    // Iced: the kick plays out, then the officials wave it off.
+    const wavedOff = !!fame && icedLeft.current;
+    if (wavedOff) icedLeft.current = false;
+    if (fame && !wavedOff) {
+      icedLeft.current = !!fame.iced;
+      setIced(false);
+      if (fame.id === weeklyMoment(day).id) weekKick(fame.id, input).then(setWeekNow);
       const n = starsFor(f), best = saveStar(fame.id, n);
       setStars((s) => ({ ...s, [fame.id]: best }));
       const vs = f.made === fame.realMade ? (f.made ? "Same as the real one." : "Same fate as the real one.") : f.made ? "You did what the real kicker couldn't." : "The real kicker made this one.";
@@ -228,8 +245,9 @@ export default function Game() {
       fireworks() { sfx.fireworks(BURSTS); },
       doink() { sfx.doink(); navigator.vibrate?.(40); },
       crossed(x) {
-        setCall(x.made ? "It's good!" : x.reason === "blocked" ? "Blocked" : x.reason === "short" ? "Short" : `Wide ${x.reason}`);
+        setCall(wavedOff ? "Timeout! No kick" : x.made ? "It's good!" : x.reason === "blocked" ? "Blocked" : x.reason === "short" ? "Short" : `Wide ${x.reason}`);
         sfx.whistle();
+        if (wavedOff) return;
         if (x.made) sfx.good(); else sfx.miss();
       },
       async done() {
@@ -252,6 +270,7 @@ export default function Game() {
             finishRun(ses!, run.id, kicks.current, run.n).then(setSes);
           }
         }
+        if (wavedOff) { setSaid(null); setIced(true); }
         ambience(true);
         setTimeout(() => { setCall(""); setFlying(false); busy.current = false; }, saved || told || fame || mode === "endless" ? 0 : 500);
       },
@@ -314,8 +333,8 @@ export default function Game() {
     if (c) setMode("career");
     setPanel(!c || (c.phase !== "season" && c.phase !== "tryout") ? "career" : null);
   };
-  const openMoments = () => { setTip(""); setStars(loadStars()); setPanel("moments"); };
-  const pickMoment = (m: Famous) => { setFamous(m); setSaid(null); setPanel(null); setMode("moment"); };
+  const openMoments = () => { setTip(""); setStars(loadStars()); setPanel("moments"); weekStats().then((w) => setWeek(w?.stats ?? null)); };
+  const pickMoment = (m: Famous) => { setFamous(m); setSaid(null); setIced(false); setWeekNow(null); icedLeft.current = !!m.iced; setPanel(null); setMode("moment"); };
   const back = () => { setTip(""); setMode("daily"); if (ses?.kick) setPanel("result"); };
 
   return (
@@ -356,7 +375,7 @@ export default function Game() {
               <div className="pair"><button className="plain" onClick={practice}>Practice first</button><button className="plain" onClick={endless}>Endless</button><button className="plain" onClick={toCareer}>Career</button><button className="plain" onClick={openMoments}>Moments</button></div>
             </>
           )}
-          {done && <><div className="row duo"><button className="main" onClick={toCareer}>Career mode</button><button className="main" onClick={endless}>Endless</button></div><div className="pair"><button className="plain" onClick={openMoments}>Famous moments</button><button className="plain" onClick={() => setPanel("result")}>See today&apos;s kick</button></div></>}
+          {done && <><div className="row duo"><button className="main" onClick={toCareer}>Career mode</button><button className="main" onClick={endless}>Endless</button></div><div className="pair"><button className="plain" onClick={() => pickMoment(weeklyMoment(day))}>Moment of the week</button><button className="plain" onClick={openMoments}>Famous moments</button><button className="plain" onClick={() => setPanel("result")}>See today&apos;s kick</button></div></>}
           {side && (
             side.net
               ? <div className="bench sidebar atnet" role="status">
@@ -373,7 +392,7 @@ export default function Game() {
           {!side && mode === "career" && career && moment && (playing
             ? <CareerBar c={career} m={moment} last={last} onSnap={snap} onHub={() => setPanel("career")} onExit={back} />
             : <div className="bench"><button className="main wide" onClick={() => setPanel("career")}>Continue career</button><div className="row"><button onClick={back}>Exit</button></div></div>)}
-          {mode === "moment" && famous && <MomentBar m={famous} said={said} stars={stars[famous.id] ?? 0} onSnap={snap} onList={openMoments} onExit={back} />}
+          {mode === "moment" && famous && <MomentBar m={famous} said={said} iced={iced} week={famous.id === weeklyMoment(day).id ? weekNow : null} stars={stars[famous.id] ?? 0} onSnap={snap} onList={openMoments} onExit={back} />}
           {spot && (
             <div className="bench">
               <p className="tally"><span>Streak <b>{run.n}</b></span><span>Best <b>{Math.max(ses?.player.endless ?? 0, run.n)}</b></span></p>
@@ -406,9 +425,9 @@ export default function Game() {
       {panel === "career" && !career && <StartCareer onClose={() => setPanel(null)} onStart={(c) => { saveCareer(c); setCareer(c); setLast(null); setMode("career"); setPanel(null); }} />}
       {panel === "career" && career && <CareerSheet c={career} set={keepCareer} onPlay={() => { setLast(null); setPanel(null); }} onClose={() => setPanel(null)} onNew={() => { saveCareer(null); setCareer(null); setMode("daily"); }} />}
       {panel === "modes" && ses && <Modes now={mode} done={done} onPick={(m) => { setPanel(null); if (m === "daily") back(); else if (m === "practice") practice(); else if (m === "endless") endless(); else if (m === "career") toCareer(); else openMoments(); }} onClose={() => setPanel(null)} />}
-      {panel === "moments" && <Moments list={MOMENTS} stars={stars} onPick={pickMoment} onClose={() => setPanel(null)} />}
+      {panel === "moments" && <Moments list={MOMENTS} stars={stars} week={{ m: weeklyMoment(day), stats: week }} onPick={pickMoment} onClose={() => setPanel(null)} />}
       {panel === "locker" && prefs && ses && <Locker prefs={prefs} best={ses.player.best} change={change} onClose={() => setPanel(null)} />}
-      {panel === "leaders" && ses && <Leaders online={ses.mode === "online"} onClose={() => setPanel(null)} />}
+      {panel === "leaders" && ses && <Leaders online={ses.mode === "online"} start={friends ? "friends" : undefined} onClose={() => { setFriends(false); setPanel(null); }} />}
       {panel === "rules" && prefs && (
         <Rules shake={prefs.shake} onShake={(shake) => { if (stage.current) stage.current.shake = shake; change({ shake }); }} sound={prefs.sound} onSound={(sound) => { setSound(sound); change({ sound }); }} onClose={() => { if (!prefs.seen) change({ seen: true }); setPanel(null); }} />
       )}

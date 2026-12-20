@@ -4,6 +4,7 @@ import { checkName } from "@/lib/names";
 import { readSwipe, simulate, YARD, type KickInput } from "@/lib/physics";
 import { BALLS, conditionsFor, dayKey, distanceFor, liveStreak, msToNextDay, scenarioFor, scoreFor, kickerType, conditionsFrom, spotFor, spotWords, unlockedBetween, windSpeed } from "@/lib/rules";
 import { makeStore, type Store } from "@/lib/store";
+import { weekKey, weeklyMoment } from "@/lib/moments";
 
 const calm = { sky: "clear", windX: 0, windZ: 0 } as const;
 const D0 = dayKey(Date.UTC(2026, 11, 17, 18));
@@ -169,5 +170,38 @@ describe("server", () => {
   it("screens names", () => {
     expect(checkName("  Big  Leg ")).toEqual({ name: "Big Leg" });
     for (const n of ["a", "x".repeat(15), "<b>hi</b>", "fuck", "f u c k", null]) expect(checkName(n)).toHaveProperty("error");
+  });
+});
+
+describe("friends, streak history and the weekly moment", () => {
+  let s: Store;
+  const a = "11111111-1111-4111-8111-111111111111", b = "22222222-2222-4222-8222-222222222222";
+  beforeAll(async () => { const db = new PGlite(); s = await makeStore(async (t, p = []) => (await db.query(t, p)).rows as never); }, 60000);
+
+  it("starts a board, lets a friend join by code, and leaves", async () => {
+    const code = await s.createCrew(a);
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{6}$/);
+    expect(await s.joinCrew(b, code!)).toBe(true);
+    expect(await s.joinCrew(b, "ZZZZZZ")).toBe(false);
+    const [c] = await s.crews(a, 100);
+    expect(c.members.length).toBe(2);
+    await s.leaveCrew(b, code!);
+    expect((await s.crews(b, 100)).length).toBe(0);
+  });
+
+  it("shows skipped days in the streak grid, but not today before the kick", async () => {
+    const good = { aim: 0, power: 0.7, curve: 0 };
+    await s.kick(a, 100, good);
+    await s.kick(a, 102, good);
+    expect(await s.recent(a, 102)).toEqual([true, null, true]);
+    expect(await s.recent(a, 103)).toEqual([true, null, true]);
+  });
+
+  it("counts only the first try at this week's moment, scored on the server", async () => {
+    const day = 20000, m = weeklyMoment(day);
+    const r1 = await s.momentKick(a, day, { aim: 0, power: 1, curve: 0 });
+    await s.momentKick(a, day + 1 - (weekKey(day + 1) === weekKey(day) ? 0 : 1), { aim: 0.5, power: 0.2, curve: 0 });
+    expect(r1.stats.kicks).toBe(1);
+    expect(r1.made).toBe(simulate({ aim: 0, power: 1, curve: 0 }, m.yards, m.cond, m.angle).made);
   });
 });
