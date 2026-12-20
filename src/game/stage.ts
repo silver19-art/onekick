@@ -13,7 +13,10 @@ const TRAIL: Record<string, string> = { leather: "#ffffff", white: "#cfe0ff", go
 
 const ease = (t: number) => t * t * (3 - 2 * t);
 
-type Side = { id: string; color: string; trim: string };
+/** A team. `kit` overrides any part of its uniform, `board` its scoreboard color. */
+type Side = { id: string; color: string; trim: string; kit?: Partial<Kit>; board?: string };
+/** Paint the venue in another team's colors (end zones, crowd), e.g. when you're the visitors. */
+type Venue = { zone: string; team: [string, string] };
 export type StageEvents = { doink(): void; fireworks(): void; crossed(f: Flight): void; done(f: Flight): void };
 
 /** Metres from the front of the sideline net to the kicking holder: about three and a half yards. */
@@ -65,6 +68,7 @@ export class Stage {
   private level = 0;
   private ballId = "";
   private look: Look = LOOKS.primetime;
+  private usBoard: string | undefined;
   private venueId = "";
   private angle = 0;
   private tmp = new THREE.Vector3();
@@ -156,15 +160,18 @@ export class Stage {
   }
 
   /** Line everyone up for the snap. */
-  set(o: { heat: number; yards: number; angle: number; cond: Conditions; stadium: string; ball: string; foot: "right" | "left"; scene: Scenario; team?: Side; foe?: Side }) {
-    const place = `${o.stadium}/${o.team?.id ?? ""}`, sides = `${place}/${o.foe?.id ?? ""}`;
+  set(o: { heat: number; yards: number; angle: number; cond: Conditions; stadium: string; ball: string; foot: "right" | "left"; scene: Scenario; team?: Side; foe?: Side; venue?: Venue }) {
+    const place = `${o.stadium}/${o.team?.id ?? ""}/${o.venue?.zone ?? ""}`, sides = `${place}/${o.foe?.id ?? ""}`;
     if (sides !== this.sides) {
       const base = LOOKS[o.stadium] ?? LOOKS.primetime;
-      const look: Look = o.team ? { ...base, zone: o.team.color, team: [o.team.color, o.team.trim] } : base;
+      const look: Look = o.venue ? { ...base, ...o.venue } : o.team ? { ...base, zone: o.team.color, team: [o.team.color, o.team.trim] } : base;
       const cream = "#f2eadb", night = o.stadium === "moon" ? "#b24d1f" : "#222a5e", white = "#eceeee";
-      const home: Kit = { jersey: look.zone, trim: cream, pants: "#e8e0d2", helmet: look.zone, stripe: o.team?.trim ?? cream, sock: look.zone };
+      const own = o.team?.color ?? look.zone;
+      const home: Kit = { jersey: own, trim: cream, pants: "#e8e0d2", helmet: own, stripe: o.team?.trim ?? cream, sock: own, ...o.team?.kit };
       // Visitors wear road whites in a career, so any two teams can be told apart.
       const away: Kit = o.foe ? { jersey: white, trim: o.foe.color, pants: o.foe.color, helmet: o.foe.color, stripe: o.foe.trim, sock: white } : { jersey: night, trim: "#f5c21b", pants: "#b9bfd0", helmet: night, stripe: "#f5c21b", sock: night };
+      if (o.foe?.kit) Object.assign(away, o.foe.kit);
+      this.usBoard = o.team?.board;
       this.look = look;
       if (place !== this.venueId) { this.venueId = place; this.stadium = o.stadium; this.build(look, { home, away }); }
       this.sides = sides;
@@ -669,7 +676,7 @@ export class Stage {
       g.fillStyle = "#fff"; g.font = font(700, 38); g.fillText(label, x, 98, 216);
       g.font = font(800, 168); g.fillText(String(n), x, 226, 220);
     };
-    side(768 - 262, s.home ?? "Home", s.us, k.zone);
+    side(768 - 262, s.home ?? "Home", s.us, this.usBoard ?? k.zone);
     side(768 + 262, s.away ?? "Away", s.them, s.foe ?? (this.stadium === "moon" ? "#b24d1f" : "#222a5e"));
     g.fillStyle = "#ffd23f"; g.font = font(800, s.clock ? 104 : 58); g.fillText(s.clock || s.mid || "Overtime", 768, 176, 270);
     g.fillStyle = "#fff"; g.font = font(700, 46); g.fillText(s.sub ?? (s.clock ? "4th quarter" : "Next score wins"), 768, 262, 270);

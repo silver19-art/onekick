@@ -10,7 +10,7 @@ export type Look = {
   seats: string; concrete: string; team: [string, string];
   /** Rows of seats: sidelines, end zone, upper deck. */
   lower: number; end: number; upper: number; suites: boolean;
-  board: number; back: "trees" | "mountains" | "city" | "moon" | "none";
+  board: number; back: "trees" | "mountains" | "city" | "moon" | "none" | "dome";
   light: string; night: number;
 };
 
@@ -19,6 +19,8 @@ export const LOOKS: Record<string, Look> = {
   hometown: { sky: ["#0c1533", "#39365f", "#c9744f"], glow: "#e79a68", stars: 160, haze: "#4a4258", turf: ["#4f763a", "#466c33"], paint: "#f3f4ee", zone: "#24408a", seats: "#8f959e", concrete: "#7f8288", team: ["#24408a", "#f0c53a"], lower: 11, end: 0, upper: 0, suites: false, board: 17, back: "trees", light: "#fff0d2", night: 0.95 },
   bowl: { sky: ["#23386f", "#a65a6e", "#ffb169"], glow: "#ffd08a", stars: 0, haze: "#a97a78", turf: ["#547a3a", "#4b7033"], paint: "#f5f3ea", zone: "#7d1626", seats: "#6b4a44", concrete: "#a39a90", team: ["#7d1626", "#ecc46b"], lower: 42, end: 22, upper: 0, suites: false, board: 34, back: "mountains", light: "#ffe9cc", night: 1.05 },
   downtown: { sky: ["#070818", "#1a1a3c", "#4b3560"], glow: "#8a5a82", stars: 30, haze: "#2a2742", turf: ["#48723c", "#3f6835"], paint: "#f3f5f2", zone: "#0c6673", seats: "#2b3a46", concrete: "#82868e", team: ["#0c6673", "#eef4f4"], lower: 24, end: 15, upper: 20, suites: true, board: 40, back: "city", light: "#f3f8ff", night: 1 },
+  /** Indoors under a roof, like the big domes in the north. */
+  dome: { sky: ["#15181f", "#1c2029", "#262b36"], glow: "#3a4050", stars: 0, haze: "#2a2f3a", turf: ["#4a7a3c", "#427035"], paint: "#f4f5f0", zone: "#0076b6", seats: "#1f5f97", concrete: "#9a9ca2", team: ["#0076b6", "#b0b7bc"], lower: 26, end: 15, upper: 24, suites: true, board: 40, back: "dome", light: "#f6f8ff", night: 1.05 },
   moon: { sky: ["#000003", "#02030a", "#0a0f1e"], glow: "#141b30", stars: 1800, haze: "#10131d", turf: ["#8d9098", "#82858e"], paint: "#1f2a44", zone: "#39437a", seats: "#3d4356", concrete: "#8c909c", team: ["#5363b8", "#e9edf7"], lower: 13, end: 10, upper: 0, suites: false, board: 0, back: "moon", light: "#ffffff", night: 1 },
 };
 
@@ -398,6 +400,7 @@ export function buildStadium(gl: THREE.WebGLRenderer, k: Look, kits: { home: Kit
   });
   bulbs.frustumCulled = false;
   v.add(bulbs);
+  if (k.back === "dome") roof(v, rimY + 7, halo);
 
   /* Screen */
   let board: Built["board"] = null;
@@ -449,7 +452,7 @@ export function buildStadium(gl: THREE.WebGLRenderer, k: Look, kits: { home: Kit
 
 /** A painted horizon on a big cylinder, plus the Earth when you kick from the moon. */
 function backdrop(v: THREE.Group, k: Look, r: () => number) {
-  if (k.back === "none") return;
+  if (k.back === "none" || k.back === "dome") return;
   const W = 4096, H = 320, [c, g] = pad(W, H);
   const ridge = (base: number, size: number, rough: number, color: string, jag: number) => {
     const pts = Array.from({ length: 65 }, () => r());
@@ -490,3 +493,29 @@ function backdrop(v: THREE.Group, k: Look, r: () => number) {
   v.add(s);
 }
 export const POST_X = HALF + 0.1;
+
+/* A dome roof: a skirt above the rim, then a shallow steel cap with truss lines and hanging light banks. */
+function roof(v: THREE.Group, base: number, halo: (x: number, y: number, z: number, size: number, op: number) => void) {
+  const [c, g] = pad(2048, 1024);
+  g.fillStyle = "#2c3038"; g.fillRect(0, 0, 2048, 1024);
+  g.strokeStyle = "#4a505c"; g.lineWidth = 3;
+  for (let x = 0; x <= 2048; x += 64) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 1024); g.stroke(); }
+  g.strokeStyle = "#5a616e"; g.lineWidth = 7;
+  for (let y = 0; y <= 1024; y += 128) { g.beginPath(); g.moveTo(0, y); g.lineTo(2048, y); g.stroke(); }
+  g.strokeStyle = "#3d434e"; g.lineWidth = 2;
+  for (let x = 0; x < 2048; x += 64) for (let y = 0; y < 1024; y += 128) { g.beginPath(); g.moveTo(x, y); g.lineTo(x + 64, y + 128); g.moveTo(x + 64, y); g.lineTo(x, y + 128); g.stroke(); }
+  const map = tex(c, true); map.repeat.set(3, 2);
+  const mat = new THREE.MeshLambertMaterial({ map, side: THREE.BackSide, emissive: "#20242c" });
+  const cz = LONG / 2, rx = 118, rz = 112;
+  const skirt = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 64, 1, true), mat);
+  skirt.scale.set(rx, 14, rz); skirt.position.set(0, base + 7, cz); v.add(skirt);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(1, 64, 16, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+  cap.scale.set(rx, 26, rz); cap.position.set(0, base + 14, cz); v.add(cap);
+  // Rings of lights hung from the roof
+  const lamp = new THREE.MeshBasicMaterial({ color: "#ffffff", fog: false });
+  for (const [f, n] of [[0.42, 10], [0.7, 16]] as const) for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2, x = Math.cos(a) * rx * f, z = cz + Math.sin(a) * rz * f, y = base + 14 + 26 * Math.sqrt(1 - f * f) - 3;
+    const box = new THREE.Mesh(new THREE.BoxGeometry(5, 0.6, 2.2), lamp); box.position.set(x, y, z); box.rotation.y = -a; v.add(box);
+    halo(x, y - 0.5, z, 22, 0.35);
+  }
+}
