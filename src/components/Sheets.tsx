@@ -48,7 +48,7 @@ export function shareText(k: Kick, streak: number, lost: number, url: string, re
   return l.join("\n");
 }
 
-function Countdown() {
+export function Countdown() {
   const [ms, set] = useState(() => msToNextDay());
   useEffect(() => { const t = setInterval(() => set(msToNextDay()), 1000); return () => clearInterval(t); }, []);
   const s = Math.max(0, Math.floor(ms / 1000)), p = (n: number) => String(n).padStart(2, "0");

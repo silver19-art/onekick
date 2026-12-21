@@ -215,3 +215,24 @@ legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 .weekly small { font-size: 12px; font-weight: 700; color: #ffd23f; }
 .weekly b { font-size: 18px; }
 .weekly span { opacity: .85; }
+
+/* Home after today's kick: what happened, the streak, and where to go next */
+.today { pointer-events: auto; width: min(400px, 100%); display: grid; gap: 8px; padding: 12px; border-radius: 20px; background: rgb(10 14 42 / .78); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); box-shadow: 0 10px 40px rgb(0 0 0 / .35); text-align: left; }
+.today .sum { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 12px; border: 0; border-radius: 14px; background: rgb(255 255 255 / .08); color: var(--chalk); cursor: pointer; text-align: left; }
+.today .sum > span:first-child { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; font-size: 22px; font-weight: 800; }
+.today .yes { background: #2fae5f; }
+.today .no { background: var(--red); }
+.today .sum b { display: block; font-size: 17px; }
+.today .sum small { display: block; font-size: 13px; opacity: .8; white-space: nowrap; }
+.today .sum small .num { display: inline; font: inherit; font-weight: 700; }
+.today .streak { text-align: center; padding-left: 12px; border-left: 1px solid rgb(255 255 255 / .18); }
+.today .streak b { display: block; font: 400 32px/1 Graduate, serif; color: var(--post); }
+.today .streak small { font-size: 11px; font-weight: 700; }
+.today .more { margin: 4px 2px 0; font-size: 12px; font-weight: 700; opacity: .7; }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tiles button { display: grid; justify-items: center; gap: 2px; padding: 12px 6px; min-height: 96px; border: 0; border-radius: 14px; background: var(--chalk); color: var(--ink); cursor: pointer; text-align: center; }
+.tiles button:first-child { background: var(--post); }
+.tiles i { font-style: normal; font-size: 24px; }
+.tiles b { font-size: 16px; }
+.tiles small { font-size: 12px; line-height: 1.25; opacity: .75; }
+.today .plain.small { justify-self: center; min-height: 36px; font-size: 14px; text-shadow: none; }

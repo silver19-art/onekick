@@ -12,7 +12,7 @@ import { MomentBar, Moments } from "./Moments";
 import { Modes } from "./Sheets";
 import { Install, shouldTip } from "./Install";
 import { CareerBar, CareerSheet, StartCareer } from "./Career";
-import { Leaders, Locker, Over, Result, Rules, Wind } from "./Sheets";
+import { Countdown, Leaders, Locker, Over, Result, Rules, Wind } from "./Sheets";
 
 /** Sideways offset of the ball in metres. Pro hashes sit about 2.8 m off center, college hashes about 6 m. */
 const SPOTS = { wideL: 6, left: 2.8, middle: 0, right: -2.8, wideR: -6 } as const;
@@ -340,7 +340,7 @@ export default function Game() {
   return (
     <main className={`game${side?.net ? " at-net" : ""}`} onClickCapture={wakeAudio}>
       <canvas ref={canvas} role="img" aria-label={`Night stadium, ${yards}-yard field goal`} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-      <div ref={meter} className="meter" aria-hidden="true" hidden={!ses || !!call}>
+      <div ref={meter} className="meter" aria-hidden="true" hidden={!ses || !!call || (done && !flying)}>
         <p>Crowd <b /></p>
         <div className="bars"><i /></div>
       </div>
@@ -375,7 +375,22 @@ export default function Game() {
               <div className="pair"><button className="plain" onClick={practice}>Practice first</button><button className="plain" onClick={endless}>Endless</button><button className="plain" onClick={toCareer}>Career</button><button className="plain" onClick={openMoments}>Moments</button></div>
             </>
           )}
-          {done && <><div className="row duo"><button className="main" onClick={toCareer}>Career mode</button><button className="main" onClick={endless}>Endless</button></div><div className="pair"><button className="plain" onClick={() => pickMoment(weeklyMoment(day))}>Moment of the week</button><button className="plain" onClick={openMoments}>Famous moments</button><button className="plain" onClick={() => setPanel("result")}>See today&apos;s kick</button></div></>}
+          {done && ses?.kick && (
+            <section className="today" aria-label="Today's kick">
+              <button className="sum" onClick={() => setPanel("result")}>
+                <span className={ses.kick.made ? "yes" : "no"}>{ses.kick.made ? "✓" : "✕"}</span>
+                <span><b>{ses.kick.made ? `Made it from ${ses.kick.yards}` : `Missed from ${ses.kick.yards}`}</b><small>Next kick in <Countdown /></small></span>
+                <span className="streak"><small>Streak</small><b>{streak}</b></span>
+              </button>
+              <p className="more">Keep kicking</p>
+              <div className="tiles">
+                <button onClick={toCareer}><i aria-hidden="true">🏆</i><b>Career</b><small>Tryout to the pros</small></button>
+                <button onClick={endless}><i aria-hidden="true">♾️</i><b>Endless</b><small>Until you miss</small></button>
+                <button onClick={() => pickMoment(weeklyMoment(day))}><i aria-hidden="true">⭐</i><b>This week</b><small>{weeklyMoment(day).kicker}</small></button>
+              </div>
+              <button className="plain small" onClick={openMoments}>All famous moments</button>
+            </section>
+          )}
           {side && (
             side.net
               ? <div className="bench sidebar atnet" role="status">
