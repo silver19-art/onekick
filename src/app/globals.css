@@ -230,8 +230,9 @@ legend { font-weight: 800; padding: 0; margin-bottom: 8px; }
 .today .streak small { font-size: 11px; font-weight: 700; }
 .today .more { margin: 4px 2px 0; font-size: 12px; font-weight: 700; opacity: .7; }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.tiles button { display: grid; justify-items: center; gap: 2px; padding: 12px 6px; min-height: 96px; border: 0; border-radius: 14px; background: var(--chalk); color: var(--ink); cursor: pointer; text-align: center; }
-.tiles button:first-child { background: var(--post); }
+.tiles button { display: grid; justify-items: center; gap: 2px; padding: 12px 6px; min-height: 96px; border: 0; border-radius: 14px; background: rgb(255 255 255 / .1); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); color: var(--chalk); cursor: pointer; text-align: center; }
+.tiles button:hover { background: rgb(255 255 255 / .16); }
+.tiles b { color: var(--post); }
 .tiles i { font-style: normal; font-size: 24px; }
 .tiles b { font-size: 16px; }
 .tiles small { font-size: 12px; line-height: 1.25; opacity: .75; }
