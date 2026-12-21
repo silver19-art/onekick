@@ -5,7 +5,7 @@ import { Stage } from "@/game/stage";
 import { ambience, loadAudio, setRoar, setSound, sfx, wakeAudio } from "@/game/audio";
 import { type Prefs, type Session, addLegend, crewDo, weekKick, weekStats, finishRun, loadStars, saveStar, loadCareer, loadPrefs, saveCareer, open, record, savePrefs } from "@/game/save";
 import { readSwipe, simulate, type KickInput, type Pt } from "@/lib/physics";
-import { conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spotWords, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
+import { callFor, conditionsFor, conditionsFrom, scenarioFor, scenarioFrom, spotFor, spotWords, dayKey, distanceFor, liveStreak, unlockedBetween, type Ball, type Stadium } from "@/lib/rules";
 import { driveTo, count, legacy, nextKick, proYears, settle, teamOf, tune, type Career, type Outcome } from "@/lib/career";
 import { MOMENTS, sceneOf, starsFor, weeklyMoment, type Moment as Famous } from "@/lib/moments";
 import { MomentBar, Moments } from "./Moments";
@@ -245,7 +245,7 @@ export default function Game() {
       fireworks() { sfx.fireworks(BURSTS); },
       doink() { sfx.doink(); navigator.vibrate?.(40); },
       crossed(x) {
-        setCall(wavedOff ? "Timeout! No kick" : x.made ? "It's good!" : x.reason === "blocked" ? "Blocked" : x.reason === "short" ? "Short" : `Wide ${x.reason}`);
+        setCall(wavedOff ? "Timeout! No kick" : callFor(x));
         sfx.whistle();
         if (wavedOff) return;
         if (x.made) sfx.good(); else sfx.miss();
@@ -265,7 +265,7 @@ export default function Game() {
         if (mode === "endless") {
           if (f.made) setRun({ id: run.id, n: run.n + 1 });
           else {
-            setEnded({ made: run.n, yards, reason: f.reason, record: run.n > ses!.player.endless });
+            setEnded({ made: run.n, yards, reason: f.hitPost && !f.made ? "post" : f.reason, record: run.n > ses!.player.endless });
             setPanel("over");
             finishRun(ses!, run.id, kicks.current, run.n).then(setSes);
           }

@@ -4,7 +4,7 @@ import { PUBLIC_SITE } from "@/lib/site";
 import { crewDo, crews, leaders, setName, type Prefs, type Session } from "@/game/save";
 import type { Crew, Kick, Leader, Recent } from "@/lib/store";
 import { drawCard, grid, sharePicture } from "./card";
-import { BALLS, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, scenarioFor, scoreFor, kickerType, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
+import { BALLS, callFor, STADIUMS, RECORD_YARDS, START, type Ball, type Conditions, type Stadium, conditionsFor, scenarioFor, scoreFor, kickerType, distanceFor, gameNumber, msToNextDay, skyWords, windSpeed, windWords } from "@/lib/rules";
 
 export function Wind({ cond }: { cond: Conditions }) {
   const mph = windSpeed(cond), turn = (Math.atan2(cond.windX, -cond.windZ) * 180) / Math.PI;
@@ -30,7 +30,7 @@ export function Sheet({ title, children, onClose, tone }: { title: string; child
 }
 
 const inches = (ft: number) => (ft < 1 ? `${Math.max(1, Math.round(ft * 12))} in` : ft < 10 ? `${ft.toFixed(1)} ft` : `${Math.round(ft)} ft`);
-export const headline = (k: Kick) => (k.reason === "blocked" ? "Blocked" : k.made ? (k.hitPost ? "Off the post and in!" : "It's good!") : k.hitPost ? "Off the post" : k.reason === "short" ? "Short" : `Wide ${k.reason}`);
+export const headline = (k: Kick) => callFor(k);
 function detail(k: Kick) {
   if (k.made) return k.hitPost ? `${k.yards} yards, and it needed the bounce.` : k.feet < 1.5 ? `${k.yards} yards, with ${inches(k.feet)} to spare.` : `${k.yards} yards, clean through.`;
   if (k.reason === "blocked") return `${k.yards} yards. The rush got there before your swipe.`;
@@ -66,7 +66,7 @@ export async function send(text: string, say: (s: string) => void) {
 
 export function Over(p: { made: number; yards: number; reason: string; record: boolean; best: number; ses: Session; onName: (n: string) => void; onAgain: () => void; onBack: () => void }) {
   const [said, say] = useState("");
-  const how = p.reason === "blocked" ? "Blocked" : p.reason === "short" ? "Came up short" : `Wide ${p.reason}`;
+  const how = p.reason === "blocked" ? "Blocked" : p.reason === "short" ? "Came up short" : p.reason === "post" ? "Off the post" : `Wide ${p.reason}`;
   const text = [`One Kick endless 🏈`, `${p.made} straight, then ${how.toLowerCase()} from ${p.yards}.`, p.record ? "New personal best." : "", home()].filter(Boolean).join("\n");
   return (
     <Sheet title={p.record ? "New best!" : "Run over"} onClose={p.onBack} tone={p.record ? "good" : "miss"}>

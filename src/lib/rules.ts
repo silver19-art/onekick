@@ -132,3 +132,11 @@ export const STADIUMS: Stadium[] = [
 ];
 export const unlockedBetween = (before: number, after: number) =>
   [...BALLS, ...STADIUMS].filter((u) => u.need > before && u.need <= after);
+
+/** What the officials signal: a ball that hits an upright or the crossbar is called off the post, made or missed. */
+export function callFor(f: { made: boolean; reason: string; hitPost: boolean; doink2At?: number }) {
+  if (f.reason === "blocked") return "Blocked";
+  if (f.made) return f.hitPost ? "Off the post and in!" : "It's good!";
+  if (f.hitPost) return (f.doink2At ?? -1) > 0 ? "Double doink!" : "Off the post!";
+  return f.reason === "short" ? "Short" : `Wide ${f.reason}`;
+}
