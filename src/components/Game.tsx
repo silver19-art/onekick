@@ -388,7 +388,7 @@ export default function Game() {
                 <button onClick={endless}><i aria-hidden="true">♾️</i><b>Endless</b><small>Until you miss</small></button>
                 <button onClick={() => pickMoment(weeklyMoment(day))}><i aria-hidden="true">⭐</i><b>This week</b><small>{weeklyMoment(day).kicker}</small></button>
               </div>
-              <button className="plain small" onClick={openMoments}>All famous moments</button>
+              <button className="row-tile" onClick={openMoments}><i aria-hidden="true">🏈</i><span><b>Famous moments</b><small>Real kicks from history</small></span><em aria-hidden="true">›</em></button>
             </section>
           )}
           {side && (
